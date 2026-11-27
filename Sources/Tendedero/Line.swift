@@ -1046,7 +1046,7 @@ final class Line: ObservableObject {
     func open(_ id: UUID) {
         guard onFlushPreview() else { return }
         guard let item = items.first(where: { $0.id == id }) else { return }
-        NSWorkspace.shared.open(item.url)
+        ExternalOpen.openMediaFile(item.url)
     }
 
     /// Moves the file to the Trash and takes the photo off the line. When a

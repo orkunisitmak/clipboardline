@@ -469,7 +469,11 @@ import Combine
     }
     func unassign(_ folder: UUID) { guard flushEdits(), let id = inspected?.id else { return }; perform { try store.unassign(id, from: folder) } }
     func removeTag(_ tag: UUID) { guard flushEdits(), let id = inspected?.id else { return }; perform { try store.removeTag(tag, from: id) } }
-    func open() { guard let id = focusedID, let record = try? store.item(id), let url = record.linkURL ?? record.fileURL else { return }; NSWorkspace.shared.open(url) }
+    func open() {
+        guard let id = focusedID, let record = try? store.item(id) else { return }
+        if let url = record.linkURL { ExternalOpen.openWebURL(url) }
+        else if let url = record.fileURL { ExternalOpen.openMediaFile(url) }
+    }
     func newNote() { guard flushEdits() else { return }; perform { let note = try store.createNote(); query = LibraryQuery(scope: .saved, kind: .text); search = ""; pendingQuery?.cancel(); inspectorVisible = true; focusedID = note.id; selectedIDs = [note.id]; _ = inspect(note.id); pendingDetailsSelection = PendingDetailsSelection(id: note.id, query: query, mayBroaden: false); reload() } }
     func perform(_ action: () throws -> Void) { do { try action() } catch { notice = error.localizedDescription } }
     @discardableResult private func inspect(_ id: UUID?) -> Bool {
