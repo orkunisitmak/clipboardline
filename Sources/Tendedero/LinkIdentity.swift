@@ -48,7 +48,9 @@ enum LinkedHTML {
     /// has no label. A paragraph that merely contains a link is not a link.
     static func destination(html: String, label: String?) -> URL? {
         guard let anchor = singleAnchor(Array(html.utf16)) else { return nil }
-        if let label, normalized(label) != normalized(decoded(withoutTags(anchor.text))) { return nil }
+        let anchorText = decoded(withoutTags(anchor.text))
+        if SensitiveText.isPaymentIdentifier(anchorText) { return nil }
+        if let label, normalized(label) != normalized(anchorText) { return nil }
         return LinkIdentity.standalone(decoded(anchor.href))
     }
     private static func space(_ c: UInt16) -> Bool { c == 0x20 || c == 0x09 || c == 0x0A || c == 0x0C || c == 0x0D }
