@@ -79,7 +79,7 @@ struct LinkMetadata: Equatable {
                     try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
                     let file = folder.appendingPathComponent("\(id)-\(UUID()).image")
                     try store.writePrivate(data, to: file)
-                    if await Task.detached(priority: .utility, operation: { decodeThumbnail(file, maxPixels: 640) != nil }).value { thumbnail = file.path }
+                    if await Task.detached(priority: .utility, operation: { decodeThumbnail(file, maxPixels: 640, maxSourcePixels: 16_000_000) != nil }).value { thumbnail = file.path }
                     else { try? FileManager.default.removeItem(at: file) }
                 }
             }
