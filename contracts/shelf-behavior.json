@@ -90,6 +90,12 @@
         "windows": "The renderer fold applies compatibility mapping only to the ideographic space and the Halfwidth and Fullwidth Forms block (plus Hangul compatibility jamo, so half-width ﾡ matches ㄱ, and ￣ mapped to ¯ as on the Mac), strips combining accents and lower-cases without a locale, so ligatures and circled digits stay distinct as on the Mac, and recomposes the text so a bare は or 하 does not match inside ば or 한; shelf-render.test.cjs checks these through the shipped renderer."
       },
       {
+        "id": "search-sort",
+        "behavior": "Starting a Library search while the sort is Newest first switches the sort to Best match, and clearing the search while it is Best match returns it to Newest first, so matches by meaning are ranked by relevance.",
+        "macos": "LibraryModel.applyPendingSearch switches the query sort between newest and relevance when the search starts or is cleared; LibraryNativeTests.testClosingDuringSearchDebounceRestoresQueryAndFailedDraftBlocksSuspension covers it.",
+        "windows": "syncSearchSort() in renderer.js makes the same switch before each Library render; library-ui.test.cjs checks the sort select while typing and clearing a search."
+      },
+      {
         "id": "link-title-charset",
         "behavior": "A fetched page title and Open Graph text are decoded with the page's declared character set, in this order: UTF-8 byte-order mark, Content-Type charset, XML declaration (XHTML only), early meta charset; unknown labels are skipped, a meta UTF-16 label means UTF-8, and undeclared bytes that are not UTF-8 are windows-1252, so older windows-1254 / ISO-8859-9 pages show their Turkish letters.",
         "macos": "PublicLinkHTMLMetadata.decode follows that order with CoreFoundation IANA names; PublicLinkNetworkTests.testHTMLHonorsDeclaredMetaCharsetAndFallsBackToWindows1252 covers it.",
