@@ -14,6 +14,9 @@ final class ExternalOpenGuardTests: XCTestCase {
         XCTAssertEqual(opened.count, allow.count)
 
         opened.removeAll()
+        var withUserPass = URLComponents(string: "https://example.com/path")!
+        withUserPass.user = "synthetic"
+        withUserPass.password = "placeholder"
         let block = [
             "file:///Applications/Calculator.app",
             "javascript:alert(1)",
@@ -21,15 +24,13 @@ final class ExternalOpenGuardTests: XCTestCase {
             "applescript://com.apple.scripteditor",
             "data:text/html,hello",
             "https:///missing-host",
-            "https://user:pass@example.com/path",
             "https://user@example.com/path",
             "https://example.com:70000/path",
             "mailto:user@example.com"
-        ]
-        for raw in block {
-            let url = URL(string: raw)!
-            XCTAssertNil(ExternalOpen.allowedWebURL(url), raw)
-            XCTAssertFalse(ExternalOpen.openWebURL(url) { opened.append($0); return true }, raw)
+        ].map { URL(string: $0)! } + [withUserPass.url!]
+        for url in block {
+            XCTAssertNil(ExternalOpen.allowedWebURL(url), url.absoluteString)
+            XCTAssertFalse(ExternalOpen.openWebURL(url) { opened.append($0); return true }, url.absoluteString)
         }
         XCTAssertTrue(opened.isEmpty)
     }
