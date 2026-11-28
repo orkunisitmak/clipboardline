@@ -245,3 +245,34 @@ test('pending reveal preserves hover hold on commit and cancels cleanly on early
   clock.advance(PEEK_DURATION_MS * 2);
   assert.deepEqual(expired, [10, 11]);
 });
+
+test('auto-retract cancels only when focus arrives during expiration close, preserving explicit hides', () => {
+  const clock = createClock();
+  const peek = new PeekController({
+    onExpire: () => {},
+    setTimeout: clock.setTimeout,
+    clearTimeout: clock.clearTimeout,
+    now: clock.now
+  });
+
+  // Focus arriving while auto-retract close animation runs cancels only the matching generation.
+  peek.beginRetract(4);
+  assert.equal(peek.retracting, true);
+  assert.equal(peek.cancelRetractOnFocus(3, false), false);
+  assert.equal(peek.cancelRetractOnFocus(4, true), false);
+  assert.equal(peek.cancelRetractOnFocus(4, false), true);
+  assert.equal(peek.retracting, false);
+  assert.equal(peek.cancelRetractOnFocus(4, false), false);
+
+  // Explicit hide overrides pending auto-retract so focus no longer keeps the window open.
+  peek.beginRetract(5);
+  assert.equal(peek.clearRetract(), true);
+  assert.equal(peek.retracting, false);
+  assert.equal(peek.cancelRetractOnFocus(5, false), false);
+
+  // Completing the retract clears retract tracking cleanly for that generation.
+  peek.beginRetract(6);
+  assert.equal(peek.clearRetract(5), false);
+  assert.equal(peek.clearRetract(6), true);
+  assert.equal(peek.retracting, false);
+});

@@ -18,6 +18,7 @@ class PeekController {
   #generation = null;
   #pendingGeneration = null;
   #pendingHeld = false;
+  #retractGeneration = null;
   #deadline = 0;
   #timer = null;
 
@@ -52,6 +53,31 @@ class PeekController {
 
   get pendingHeld() {
     return this.#pendingHeld;
+  }
+
+  get retracting() {
+    return this.#retractGeneration !== null;
+  }
+
+  /** Marks an in-progress hide as an automatic peek retraction that focus may abort. */
+  beginRetract(generation) {
+    this.#retractGeneration = generation;
+    return true;
+  }
+
+  /** Clears auto-retract tracking when closing finishes or is upgraded to explicit hide. */
+  clearRetract(generation = null) {
+    if (generation !== null && this.#retractGeneration !== generation) return false;
+    const hadRetract = this.#retractGeneration !== null;
+    this.#retractGeneration = null;
+    return hadRetract;
+  }
+
+  /** Consumes an active auto-retract for the matching hide generation if focus arrives. */
+  cancelRetractOnFocus(generation, desiredVisible) {
+    if (desiredVisible || this.#retractGeneration === null || this.#retractGeneration !== generation) return false;
+    this.#retractGeneration = null;
+    return true;
   }
 
   /** Marks a peek reveal as pending while async window preparation completes. */
@@ -93,6 +119,7 @@ class PeekController {
   start(generation, durationMs = PEEK_DURATION_MS) {
     this.#pendingGeneration = null;
     this.#pendingHeld = false;
+    this.#retractGeneration = null;
     if (!Number.isFinite(durationMs) || durationMs <= 0) {
       this.cancel();
       return false;
@@ -148,6 +175,7 @@ class PeekController {
     this.#generation = null;
     this.#pendingGeneration = null;
     this.#pendingHeld = false;
+    this.#retractGeneration = null;
     this.#deadline = 0;
     return wasActive;
   }

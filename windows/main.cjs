@@ -54,7 +54,7 @@ let pastePromise=null,hidePromise=null,pasteGeneration=0;
 let lastBroadcastLibraryRevision=-1,windowSurface=null;
 let visibilityGeneration=0,desiredVisible=false,pendingPeekGeneration=0,pendingPeekEvent=null;
 const shelfMotion=new MotionBridge(value=>{if(window&&!window.isDestroyed())window.webContents.send('clipboardline:shelf-motion',value);});
-const peek=new PeekController({onExpire:generation=>{if(closing||generation!==visibilityGeneration||!desiredVisible||window?.isFocused?.())return;void hide(false);}});
+const peek=new PeekController({onExpire:generation=>{if(closing||generation!==visibilityGeneration||!desiredVisible||window?.isFocused?.())return;void hide(false,{autoRetract:true});}});
 function cancelPeekState(){const wasActive=peek.cancel();pendingPeekGeneration=0;pendingPeekEvent=null;return wasActive;}
 const windowBounds=new WindowBounds();
 const pasteTargets=new PasteTargetTracker(process.pid);
@@ -168,15 +168,15 @@ async function show(next='shelves',event=null,{focus=true,peekMs=0}={}) {
     if(animate)await shelfMotion.request('open');
   }finally{if(pendingPeekGeneration===generation){pendingPeekGeneration=0;pendingPeekEvent=null;peek.clearPending(generation);}showing--;}
 }
-async function hide(restore=true) {
+async function hide(restore=true,{autoRetract=false}={}) {
   cancelRecordingTrims();cancelPeekState();
   if(restore&&pastePromise){pasteGeneration++;cancelNativePaste();}
   // A reopen can cancel an older close while its promise is still unwinding.
   // A subsequent close must supersede that reopen rather than reuse the
   // canceled operation and lose the user's newest toggle.
-  if(hidePromise&&!desiredVisible)return hidePromise;
+  if(hidePromise&&!desiredVisible){if(!autoRetract)peek.clearRetract();return hidePromise;}
   const pendingHide=hidePromise;
-  const generation=++visibilityGeneration;desiredVisible=false;shelfMotion.cancel();
+  const generation=++visibilityGeneration;desiredVisible=false;if(autoRetract)peek.beginRetract(generation);shelfMotion.cancel();
   const operation=(async()=>{
     if(pendingHide)await pendingHide;
     if(generation!==visibilityGeneration)return;
@@ -187,7 +187,7 @@ async function hide(restore=true) {
     if(restore&&target)await native.restore(target).catch(()=>{});
   })();
   hidePromise=operation;
-  try{await operation;}finally{if(hidePromise===operation)hidePromise=null;}
+  try{await operation;}finally{peek.clearRetract(generation);if(hidePromise===operation)hidePromise=null;}
 }
 async function clipboardContent() {
   return readClipboardContent({clipboard,sequence:()=>native.clipboardSequence(),marker:copyMarker,plainURL,captureLinks:store?.data.settings.captureLinks!==false});
@@ -547,7 +547,12 @@ else app.whenReady().then(async()=>{
   window.webContents.on('will-frame-navigate',event=>{if(!event.isMainFrame||event.url!==entry)event.preventDefault();});
   window.webContents.on('will-attach-webview',event=>event.preventDefault());
   window.webContents.session.setPermissionRequestHandler((_contents,_permission,callback)=>callback(false));
-  window.on('focus',()=>{if(!showing&&!pastePromise)previous=pasteTargets.reenter();if(cancelPeekState())broadcast({surfaceOnly:true});});
+  window.on('focus',()=>{
+    const cancelingAutoRetract=peek.cancelRetractOnFocus(visibilityGeneration,desiredVisible);
+    if(!showing&&!pastePromise&&!cancelingAutoRetract)previous=pasteTargets.reenter();
+    if(cancelingAutoRetract){void show(view||'shelves');return;}
+    if(cancelPeekState())broadcast({surfaceOnly:true});
+  });
   window.on('close',event=>{finishShortcutRecording();if(!closing){event.preventDefault();void hide();}});
   window.on('resize',()=>{if(applyingBounds)return;rememberNormalBounds();broadcast({surfaceOnly:true});});window.on('move',rememberNormalBounds);window.on('maximize',()=>{if(applyingBounds)return;rememberNormalBounds();broadcast({surfaceOnly:true});});window.on('unmaximize',()=>{if(applyingBounds)return;rememberNormalBounds();broadcast({surfaceOnly:true});});
   window.webContents.on('did-finish-load',()=>{lastBroadcastLibraryRevision=-1;});
@@ -577,7 +582,7 @@ else app.whenReady().then(async()=>{
   }
   windowReady=true;if(!startHidden)await show('shelves');
   // Test hooks are main-process only and require an explicit isolated data path.
-  if(testMode&&testFolder)global.__clipboardLineTest={store,command,state,readClipboard,writeClipboard,clipboardContent,privateClipboard,importFile,getMediaJobs:()=>mediaJobs,getWindow:()=>window,getTray:()=>({tray,presentation:trayPresentation}),getTarget:()=>previous,setTarget:value=>{previous=value;},getObservedTarget:()=>pasteTargets.reenter(),getCaptureAdmissionState:()=>({capturing,pendingClipboard}),getPeekState:()=>({active:peek.active,held:peek.held,pending:peek.pending,pendingHeld:peek.pendingHeld,generation:peek.generation}),getShortcutRecordingState:()=>({token:shortcutRecording?.token||null,suspended:shortcutRegistry?.suspended||false}),getImageSearch:()=>imageSearch,getMediaDiagnostics:()=>mediaDiagnostics.map(value=>({...value})),enableShortcuts:configureShortcuts,getUpdates:()=>updates,setUpdates:value=>{updates=value;updates.changed=()=>broadcast();updates.available=updateAvailable;updateScheduler=new AutomaticUpdateScheduler(updates,{enabled:()=>store.data.settings.autoCheckUpdates});},getUpdateScheduler:()=>updateScheduler,capture,native};
+  if(testMode&&testFolder)global.__clipboardLineTest={store,command,state,readClipboard,writeClipboard,clipboardContent,privateClipboard,importFile,getMediaJobs:()=>mediaJobs,getWindow:()=>window,getTray:()=>({tray,presentation:trayPresentation}),getTarget:()=>previous,setTarget:value=>{previous=value;},getObservedTarget:()=>pasteTargets.reenter(),getCaptureAdmissionState:()=>({capturing,pendingClipboard}),getPeekState:()=>({active:peek.active,held:peek.held,pending:peek.pending,pendingHeld:peek.pendingHeld,retracting:peek.retracting,generation:peek.generation}),getShortcutRecordingState:()=>({token:shortcutRecording?.token||null,suspended:shortcutRegistry?.suspended||false}),getImageSearch:()=>imageSearch,getMediaDiagnostics:()=>mediaDiagnostics.map(value=>({...value})),enableShortcuts:configureShortcuts,getUpdates:()=>updates,setUpdates:value=>{updates=value;updates.changed=()=>broadcast();updates.available=updateAvailable;updateScheduler=new AutomaticUpdateScheduler(updates,{enabled:()=>store.data.settings.autoCheckUpdates});},getUpdateScheduler:()=>updateScheduler,capture,native};
 }).catch(error=>{dialog.showErrorBox(mainText('ClipBoardLine could not start'),mainText(error.message));app.exit(1);});
 app.on('second-instance',(_event,commandLine)=>{if(!shouldShowOnSecondInstance({commandLine}))return;startHidden=false;if(window&&windowReady)void show('shelves');});
 app.on('activate',()=>{if(window)void show('shelves');});
