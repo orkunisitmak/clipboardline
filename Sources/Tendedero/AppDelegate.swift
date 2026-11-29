@@ -526,9 +526,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     /// the old clipboard gets pasted by mistake. The notice also goes to an
     /// open preview or Library, and a tucked-away line comes down and stays
     /// until the pointer has visited it, even with the image shelf hidden.
+    /// A line that is only peeking at the capture stays down the same way.
     private func showCaptureNotCopied() {
         reportActionStatus(L("The new screenshot was not copied"))
-        guard !isRevealed else { return }
+        guard !isRevealed else { reveal(pinned: true); return }
         keepOpen = true; wanted = true; panel.placeOnScreen(); updateCapacity(); refresh(); reveal(pinned: true)
     }
 
