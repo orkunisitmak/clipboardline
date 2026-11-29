@@ -77,7 +77,9 @@ const label=value=>value.replace(/\p{White_Space}+/gu,' ').trim();
 // that merely contains a link stays text, as on macOS.
 function htmlAnchorURL(html,plain,plainURL){
   const anchor=singleAnchor(html);if(!anchor)return null;
-  if(plain!==undefined&&label(plain)!==label(decodeEntities(anchor.text.replace(/<[^>]*>/g,''))))return null;
+  const anchorText=decodeEntities(anchor.text.replace(/<[^>]*>/g,''));
+  if(paymentIdentifier(anchorText))return null;
+  if(plain!==undefined&&label(plain)!==label(anchorText))return null;
   return plainURL(decodeEntities(anchor.href));
 }
 async function representation(entries,format){
@@ -117,12 +119,26 @@ async function readClipboardContent({clipboard,sequence,marker,plainURL,captureL
     if(bytes.length>=24&&bytes.readUInt32BE(16)*bytes.readUInt32BE(20)>CAPTURED_IMAGE_PIXELS)return null;
     kind='image';value=bytes;
   }else{
+    // Inspect text/plain first so a payment identifier excludes the whole copy
+    // before any link representation (bookmark, URI list, or HTML) is admitted.
+    const text=entries.find(item=>item.types.includes('text/plain'));
+    let plainText,plainBytes;
+    if(text){
+      const blob=await text.getType('text/plain');if(blob.size>1024*1024)return null;
+      const rawBytes=Buffer.from(await blob.arrayBuffer());if(rawBytes.length>1024*1024)return null;
+      let decoded;try{decoded=new TextDecoder('utf-8',{fatal:true,ignoreBOM:true}).decode(rawBytes);}catch{return null;}
+      if(decoded&&/\P{White_Space}/u.test(decoded)){
+        if(paymentIdentifier(decoded))return null;
+        plainText=decoded;plainBytes=rawBytes;
+      }
+    }
     // Electron exposes a linked copy's destination separately from its display
     // label. Prefer that native bookmark only when the user enabled link capture.
     if(captureLinks){
       const bookmark=entries.find(item=>item.types.includes('electron application/bookmark'));
       if(bookmark)try{
         const payload=await bookmark.getType('electron application/bookmark');
+        if(typeof payload?.title==='string'&&paymentIdentifier(payload.title))return null;
         const url=plainURL(payload?.url);
         if(url){bytes=Buffer.from(url,'utf8');kind='link';value=url;}
       }catch{}
@@ -132,21 +148,12 @@ async function readClipboardContent({clipboard,sequence,marker,plainURL,captureL
       if(url){bytes=Buffer.from(url,'utf8');kind='link';value=url;}
     }
     if(kind!=='link'){
-      // Use this item's payload, never a second live readText() of a replacement
-      // clipboard whose private formats have not been inspected.
-      const text=entries.find(item=>item.types.includes('text/plain'));
-      if(text){
-        const blob=await text.getType('text/plain');if(blob.size>1024*1024)return null;
-        bytes=Buffer.from(await blob.arrayBuffer());if(bytes.length>1024*1024)return null;
-        try{value=new TextDecoder('utf-8',{fatal:true,ignoreBOM:true}).decode(bytes);}catch{return null;}
-        if(!value||! /\P{White_Space}/u.test(value))return null;
-        if(paymentIdentifier(value))return null;
-      }
+      if(text&&plainText===undefined)return null;
       const html=captureLinks?await representation(entries,'text/html'):null;
-      const anchor=html===null?null:htmlAnchorURL(html,text?value:undefined,plainURL);
+      const anchor=html===null?null:htmlAnchorURL(html,text?plainText:undefined,plainURL);
       if(anchor){bytes=Buffer.from(anchor,'utf8');kind='link';value=anchor;}
       else if(!text)return null;
-      else{const url=captureLinks?plainURL(value):null;kind=url?'link':'text';if(url)value=url;}
+      else{bytes=plainBytes;value=plainText;const url=captureLinks?plainURL(value):null;kind=url?'link':'text';if(url)value=url;}
     }
   }
   if(!await current())return changed;
