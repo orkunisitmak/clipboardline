@@ -116,15 +116,17 @@ private enum LibrarySQL {
         }
         if let days = query.days { whereParts.append("i.created>=?"); values.append(.real(now.addingTimeInterval(-Double(days) * 86400).timeIntervalSince1970)) }
         if !query.domain.isEmpty {
-            var domain = query.domain.lowercased().trimmingCharacters(in: CharacterSet(charactersIn: "."))
+            var domain = query.domain.trimmingCharacters(in: .whitespacesAndNewlines).lowercased().trimmingCharacters(in: CharacterSet(charactersIn: "."))
             // Stored hosts are ASCII (punycode), so an internationalized name typed as written is converted first; anything with a path, query, port or credentials is not a host name and stays as typed.
             if domain.unicodeScalars.contains(where: { !$0.isASCII }), domain.rangeOfCharacter(from: CharacterSet(charactersIn: "/?#@:\\").union(.whitespaces)) == nil, let host = URL(string: "https://" + domain)?.host { domain = host }
             if domain.hasPrefix("www.") { domain.removeFirst(4) }
-            let suffix = "." + domain
-            // Literal host boundaries include subdomains without wildcard or
-            // suffix collisions (youtube.com must not match notyoutube.com).
-            whereParts.append("(i.domain=? OR substr(i.domain,-length(?))=?)")
-            values += [.text(domain), .text(suffix), .text(suffix)]
+            if !domain.isEmpty {
+                let suffix = "." + domain
+                // Literal host boundaries include subdomains without wildcard or
+                // suffix collisions (youtube.com must not match notyoutube.com).
+                whereParts.append("(i.domain=? OR substr(i.domain,-length(?))=?)")
+                values += [.text(domain), .text(suffix), .text(suffix)]
+            }
         }
         // Bound literal substring search handles Turkish, short strings, CJK
         // and punctuation. The FTS index also supports future ranked searches.
@@ -132,7 +134,7 @@ private enum LibrarySQL {
         if !query.search.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
             var searchParts = [String](), searchValues = [SQLValue]()
             if query.searchMode != .visual {
-                for term in query.search.libraryFolded.split(whereSeparator: \.isWhitespace) {
+                for term in query.search.searchFolded.split(whereSeparator: \.isWhitespace) {
                     searchParts.append("(instr(i.search,?)>0 OR EXISTS(SELECT 1 FROM image_analysis a WHERE a.item=i.id AND a.path=i.path AND instr(a.content,?)>0))")
                     searchValues += [.text(String(term)), .text(String(term))]
                 }
@@ -160,7 +162,10 @@ private enum LibrarySQL {
     }
 }
 extension String {
+    /// Identity of tags and folders: `kır` and `kir` stay different names.
     var libraryFolded: String { folding(options: [.diacriticInsensitive, .widthInsensitive], locale: Locale(identifier: "tr_TR")).lowercased() }
+    /// Search text: Turkish ı, I, İ and i all fold to i, so text typed with dotted or dotless letters matches.
+    var searchFolded: String { libraryFolded.replacingOccurrences(of: "ı", with: "i") }
 }
 
 /// The production source of truth. Existing history classes are adapters to
@@ -209,6 +214,7 @@ extension String {
     var canUndoShelfRemoval: Bool { !shelfRemovalUndo.isEmpty }
     var canUndoTrash: Bool { !trashRemovalUndo.isEmpty }
     private let readerQueue = DispatchQueue(label: "local.clipboardline.library.reader", qos: .userInitiated)
+    private let searchRefold = DispatchGroup()
     var retentionDays: Int { let days = defaults.integer(forKey: "historyRetentionDays"); return ImageHistory.dayChoices.contains(days) ? days : 30 }
     func retentionDays(for kind: LibraryKind) -> Int { HistoryRetention.days(kind, defaults: defaults) }
     var thumbnailsFolder: URL { root.appendingPathComponent("Thumbnails", isDirectory: true) }
@@ -267,6 +273,7 @@ extension String {
         try db.execute("PRAGMA user_version=1")
         drainMarkupGarbage()
         expire()
+        try refoldSearch()
     }
     /// Copies past their retention leave the shelves at launch and after every capture, as in the Windows store.
     private func expire() { try? prune() }
@@ -310,6 +317,74 @@ extension String {
         }
         try db.backup(to: backup.appendingPathComponent("library-after-migration.sqlite"))
     }
+    /// The search index stores folded text, so rows written before dotless ı folded to i are folded again.
+    /// Only the index changes (`items.search`, `search_fts`, `image_analysis.content`), in small
+    /// transactions on a private connection off the main thread, so launch is not held up. A relaunch
+    /// before the marker is written starts over; every step is repeatable.
+    private func refoldSearch() throws {
+        guard try db.rows("SELECT value FROM metadata WHERE key='search-fold-v2'").isEmpty else { return }
+        let url = databaseURL
+        searchRefold.enter()
+        // An open search ran against the old index; run it again once the re-fold is done.
+        Self.runSearchRefold(url, attempt: 1, group: searchRefold) { [weak self] in
+            Task { @MainActor [weak self] in self?.searchRevision += 1 }
+        }
+    }
+    /// A write lock held by a long migration or another app can time an attempt out; every step is
+    /// repeatable, so the next attempt is scheduled later instead of sleeping on a pool thread.
+    nonisolated private static func runSearchRefold(_ url: URL, attempt: Int, group: DispatchGroup, completed: @escaping @Sendable () -> Void) {
+        DispatchQueue.global(qos: .utility).async {
+            if (try? refoldSearchIndex(url)) != nil { completed(); group.leave(); return }
+            guard attempt < 5 else { group.leave(); return }
+            DispatchQueue.global(qos: .utility).asyncAfter(deadline: .now() + Double(attempt) * 5) {
+                runSearchRefold(url, attempt: attempt + 1, group: group, completed: completed)
+            }
+        }
+    }
+    /// Blocks until a started search re-fold finishes. Tests use it; the app does not.
+    func waitForSearchRefold() { searchRefold.wait() }
+    nonisolated private static func refoldSearchIndex(_ url: URL) throws {
+        let db = try LibraryDatabase(url: url, verify: false)
+        var cursor = ""
+        while true {
+            let done = try db.transaction { () throws -> Bool in
+                let rows = try db.rows("SELECT id,payload FROM items WHERE id>? ORDER BY id LIMIT 16", [.text(cursor)])
+                guard !rows.isEmpty else { return true }
+                var bytes = 0
+                for row in rows {
+                    guard let key = row["id"]?.string else { continue }
+                    // Each row costs a scan of `search_fts`, so a batch also stops at a size budget to stay far below the busy timeout.
+                    let size = row["payload"]?.string?.utf8.count ?? row["payload"]?.data?.count ?? 0
+                    if bytes > 0, bytes + size > 256 * 1024 { break }
+                    bytes += size
+                    cursor = key
+                    guard let item = try LibrarySQL.decode([row]).first else { continue }
+                    let names = try db.rows("SELECT t.name FROM tags t JOIN item_tags m ON m.tag=t.id WHERE m.item=? ORDER BY t.folded,t.id", [.text(key)]).compactMap { $0["name"]?.string }
+                    let content = searchContent(item, tagNames: names.joined(separator: " "))
+                    try db.execute("UPDATE items SET search=? WHERE id=?", [.text(content), .text(key)])
+                    try db.execute("DELETE FROM search_fts WHERE id=?", [.text(key)])
+                    try db.execute("INSERT INTO search_fts(id,content) VALUES(?,?)", [.text(key), .text(content)])
+                }
+                return false
+            }
+            if done { break }
+        }
+        cursor = ""
+        while true {
+            let done = try db.transaction { () throws -> Bool in
+                let rows = try db.rows("SELECT item,ocr FROM image_analysis WHERE item>? ORDER BY item LIMIT 64", [.text(cursor)])
+                guard !rows.isEmpty else { return true }
+                for row in rows {
+                    guard let key = row["item"]?.string else { continue }
+                    cursor = key
+                    try db.execute("UPDATE image_analysis SET content=? WHERE item=?", [.text((row["ocr"]?.string ?? "").searchFolded), .text(key)])
+                }
+                return false
+            }
+            if done { break }
+        }
+        try db.execute("INSERT OR IGNORE INTO metadata(key,value) VALUES('search-fold-v2','complete')")
+    }
     private static func textDigest(_ text: String) -> Data { Data(SHA256.hash(data: Data(TextIdentity.key(text).utf8))) }
     private func putTextIdentity(_ item: LibraryRecord) throws {
         if item.kind == .text, let text = item.text {
@@ -344,12 +419,15 @@ extension String {
         }
         try db.execute("INSERT OR IGNORE INTO metadata(key,value) VALUES('text-identity-v2','complete')")
     }
-    private func put(_ item: LibraryRecord) throws {
-        let tagNames = try tags(for: item.id).map(\.name).joined(separator: " ")
+    nonisolated private static func searchContent(_ item: LibraryRecord, tagNames: String) -> String {
         // A personal label supplements the recognizable source filename.
         // Index its basename only; private directory names are not content.
         let imageName = item.kind == .image ? (item.originalPath.map { URL(fileURLWithPath: $0).lastPathComponent } ?? item.fileURL?.lastPathComponent ?? "") : ""
-        let content = [item.displayTitle,imageName,item.metadataTitle ?? "",item.text ?? "",item.note,item.originalURL ?? "",tagNames].joined(separator: " ").libraryFolded
+        return [item.displayTitle,imageName,item.metadataTitle ?? "",item.text ?? "",item.note,item.originalURL ?? "",tagNames].joined(separator: " ").searchFolded
+    }
+    private func put(_ item: LibraryRecord) throws {
+        let tagNames = try tags(for: item.id).map(\.name).joined(separator: " ")
+        let content = Self.searchContent(item, tagNames: tagNames)
         try db.execute("INSERT INTO items VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET kind=excluded.kind,created=excluded.created,updated=excluded.updated,copied=excluded.copied,retained=excluded.retained,favorite=excluded.favorite,shelf=excluded.shelf,deleted=excluded.deleted,path=excluded.path,normalized=excluded.normalized,domain=excluded.domain,sort_title=excluded.sort_title,search=excluded.search,payload=excluded.payload", [
             .text(item.id.uuidString), .text(item.kind.rawValue), .real(item.createdAt.timeIntervalSince1970), .real(item.updatedAt.timeIntervalSince1970),
             item.lastCopiedAt.map { .real($0.timeIntervalSince1970) } ?? .null, item.retainedAt.map { .real($0.timeIntervalSince1970) } ?? .null,
@@ -569,15 +647,33 @@ extension String {
     @discardableResult func captureLink(_ url: URL) throws -> LibraryRecord {
         defer { expire() }
         guard let normalized = LinkIdentity.normalized(url) else { throw HistoryFiles.Failure.unsafeFile }
-        if var item = try LibrarySQL.decode(db.rows("SELECT payload FROM items WHERE normalized=? AND deleted IS NULL ORDER BY created DESC,rowid DESC LIMIT 1", [.text(normalized)])).first {
-            item.onShelf = true; item.updatedAt = now(); item.lastCopiedAt = now(); item.lastCapturedAt = now(); item.captureRevision = UUID()
-            // Copying a link again asks for its preview again, so a failed attempt does not hold the retry back for an hour.
-            if item.metadataState == "failed" { item.metadataAttemptedAt = nil }
-            try db.transaction { try put(item) }; changed([item.id]); return item
+        let date = now()
+        let captured: LibraryRecord = try db.transaction {
+            let existing = try LibrarySQL.decode(db.rows("SELECT payload FROM items WHERE normalized=? AND deleted IS NULL ORDER BY created DESC,rowid DESC LIMIT 1", [.text(normalized)])).first
+            var orderedDate = date
+            if case let .real(front)? = try db.rows("SELECT COALESCE(copied,created) AS front FROM items WHERE kind='link' AND shelf=1 AND deleted IS NULL ORDER BY front DESC,rowid DESC LIMIT 1").first?["front"] {
+                // Reusing a stable ID also reuses its rowid. An equal clock reading
+                // must still move that link ahead of a newer row, and later new links
+                // must stay ahead of that tiny ordering increment or a backward clock.
+                let timestamp = date.timeIntervalSince1970
+                if timestamp < front || (existing != nil && timestamp == front) {
+                    orderedDate = Date(timeIntervalSince1970: front.nextUp)
+                }
+            }
+            if var item = existing {
+                item.onShelf = true; item.updatedAt = date; item.lastCopiedAt = orderedDate; item.lastCapturedAt = date; item.captureRevision = UUID()
+                // Copying a link again asks for its preview again, so a failed attempt does not hold the retry back for an hour.
+                if item.metadataState == "failed" { item.metadataAttemptedAt = nil }
+                try put(item)
+                return item
+            }
+            var item = LibraryRecord(id: UUID(), kind: .link, createdAt: orderedDate, updatedAt: date)
+            item.originalURL = url.absoluteString; item.normalizedURL = normalized; item.lastCapturedAt = date; item.captureRevision = UUID()
+            try put(item)
+            return item
         }
-        let date = now(); var item = LibraryRecord(id: UUID(), kind: .link, createdAt: date, updatedAt: date)
-        item.originalURL = url.absoluteString; item.normalizedURL = normalized; item.lastCapturedAt = date; item.captureRevision = UUID()
-        try db.transaction { try put(item) }; changed([item.id]); return item
+        changed([captured.id])
+        return captured
     }
     private func ensureOwned(_ item: inout LibraryRecord) throws {
         guard item.kind == .image, let url = item.fileURL, !files.isAppCopy(url) else { return }
@@ -658,7 +754,11 @@ extension String {
         try handle.write(contentsOf: data); try handle.synchronize()
         guard files.isFavoriteCopy(url) else { throw HistoryFiles.Failure.unsafeFile }
     }
-    private func drainMarkupGarbage() {
+    /// Always under the writer lock, so no other instance can make a queued
+    /// file referenced again between the check and the move. Every caller is
+    /// outside a transaction; a busy lock leaves the queue for the next drain.
+    private func drainMarkupGarbage() { try? db.transaction { drainMarkupGarbageLocked() } }
+    private func drainMarkupGarbageLocked() {
         guard let queued = try? db.rows("SELECT path FROM image_markup_garbage"), !queued.isEmpty,
               let records = try? LibrarySQL.decode(db.rows("SELECT payload FROM items WHERE kind='image'")) else { return }
         let referenced = Set(records.flatMap { [$0.path, $0.markupBasePath, $0.recordingOriginalPath].compactMap { $0 } }).union(recordingTrimPending)
@@ -668,8 +768,15 @@ extension String {
             let url = URL(fileURLWithPath: path)
             do {
                 if FileManager.default.fileExists(atPath: path) {
-                    guard files.isFavoriteCopy(url) else { continue }
-                    _ = try files.trashAppCopy(url)
+                    // Markup leftovers are favorite copies; permanently deleted
+                    // items also queue clipboard copies and the drag file of an
+                    // erased text or link. Never anything else.
+                    if let id = files.dragFileItem(url) {
+                        if try item(id) == nil { _ = try files.moveToTrash(url) }
+                    } else {
+                        guard files.isAppCopy(url) else { continue }
+                        _ = try files.trashAppCopy(url)
+                    }
                 }
                 try db.execute("DELETE FROM image_markup_garbage WHERE path=?", [.text(path)])
             } catch { /* Retry on the next save or launch; no permanent deletion. */ }
@@ -841,13 +948,16 @@ extension String {
         if record.kind == .link, let normalized = record.normalizedURL {
             return try !db.rows("SELECT 1 FROM items WHERE normalized=? AND kind='link' AND deleted IS NULL AND shelf=1 AND id<>?", [.text(normalized)] + id).isEmpty
         }
-        guard record.kind == .text, let text = record.text else { return false }
+        guard record.createdAsNote != true, record.kind == .text, let text = record.text else { return false }
         let key = TextIdentity.key(text)
         // A rollback app can edit text while this app stays open; repair the index after another connection writes, as captureText does.
         let observed = try db.rows("PRAGMA data_version").first?["data_version"]?.number
         if observed != textIdentityDataVersion { try db.transaction { try repairTextIdentity() }; textIdentityDataVersion = observed }
         for row in try db.rows("SELECT i.id FROM text_identity t JOIN items i ON i.id=t.item WHERE t.digest=? AND i.kind='text' AND i.deleted IS NULL AND i.shelf=1 AND i.id<>?", [.blob(Self.textDigest(text))] + id) {
-            if let other = row["id"]?.string.flatMap(UUID.init(uuidString:)), let candidate = try item(other)?.text, TextIdentity.key(candidate).utf8.elementsEqual(key.utf8) { return true }
+            if let other = row["id"]?.string.flatMap(UUID.init(uuidString:)),
+               let candidate = try item(other), candidate.createdAsNote != true,
+               let candidateText = candidate.text,
+               TextIdentity.key(candidateText).utf8.elementsEqual(key.utf8) { return true }
         }
         return false
     }
@@ -930,7 +1040,8 @@ extension String {
             case .null: field(Data("null".utf8))
             }
         }
-        for key in row.keys.sorted() { field(Data(key.utf8)); value(row[key]!) }
+        // `search` is derived text that a background re-fold may rewrite; it is not part of what Undo must find unchanged.
+        for key in row.keys.sorted() where key != "search" { field(Data(key.utf8)); value(row[key]!) }
         let folders = try db.rows("SELECT c.id,c.name,c.parent FROM collections c JOIN item_collections m ON m.collection=c.id WHERE m.item=? ORDER BY c.id", [.text(id.uuidString)])
         let tags = try db.rows("SELECT t.id,t.name FROM tags t JOIN item_tags m ON m.tag=t.id WHERE m.item=? ORDER BY t.id", [.text(id.uuidString)])
         for (kind, rows) in [("folders", folders), ("tags", tags)] {
@@ -977,6 +1088,95 @@ extension String {
         return eligible
     }
     func restore(_ ids: [UUID]) throws { try mutate(ids, owning: false) { $0.deletedAt = nil; $0.onShelf = true; $0.trashRevision = nil; $0.lastCapturedAt = self.now() }; invalidateShelfUndo(ids) }
+    /// Every item currently in Trash, for Empty Trash.
+    func trashedIDs() throws -> [UUID] {
+        try db.rows("SELECT id FROM items WHERE deleted IS NOT NULL").compactMap { $0["id"]?.string.flatMap(UUID.init(uuidString:)) }
+    }
+    /// Erases items that are already in Trash: the record, its folders, tags and
+    /// search entries. The app's own copies (clipboard and favorite copies, the
+    /// unmarked base of an edit, a recording's first bytes) go to the system
+    /// Trash and link thumbnails are removed; original files elsewhere are never
+    /// touched, and a file another record still uses stays. Items not in Trash
+    /// are ignored. Returns how many items were erased.
+    @discardableResult func deletePermanently(_ ids: [UUID]) throws -> Int { try deletePermanently(ids, generations: nil) }
+    /// The items among `ids` that are in Trash, each with its Trash generation,
+    /// for a confirmation to show and later erase exactly.
+    func trashSnapshot(_ ids: [UUID]) throws -> [UUID: String] {
+        try ids.reduce(into: [UUID: String]()) { result, id in
+            if let value = try item(id), value.deletedAt != nil { result[id] = value.trashRevision?.uuidString ?? "" }
+        }
+    }
+    /// Erases only what the user confirmed: an item restored and trashed
+    /// again in the meantime is a new generation and stays.
+    @discardableResult func deletePermanently(confirmed snapshot: [UUID: String]) throws -> Int {
+        try deletePermanently(Array(snapshot.keys), generations: snapshot)
+    }
+    private func deletePermanently(_ ids: [UUID], generations: [UUID: String]?) throws -> Int {
+        // Read inside the write transaction: another instance may have restored
+        // an item since the caller looked, and a live record keeps its rows.
+        let targets = try db.transaction { () throws -> [LibraryRecord] in
+            let targets = try Set(ids).compactMap { try item($0) }.filter { value in
+                value.deletedAt != nil && (generations.map { $0[value.id] == (value.trashRevision?.uuidString ?? "") } ?? true)
+            }
+            // One statement per table for each chunk of ids, not one per item:
+            // search_fts has no index on id, so every delete there reads the
+            // whole table, and this runs on the main thread.
+            let erased = targets.map { SQLValue.text($0.id.uuidString) }
+            for start in stride(from: 0, to: erased.count, by: 500) {
+                let chunk = Array(erased[start..<min(start + 500, erased.count)])
+                let marks = Array(repeating: "?", count: chunk.count).joined(separator: ",")
+                try db.execute("DELETE FROM item_collections WHERE item IN (\(marks))", chunk)
+                try db.execute("DELETE FROM item_tags WHERE item IN (\(marks))", chunk)
+                try db.execute("DELETE FROM search_fts WHERE id IN (\(marks))", chunk)
+                try db.execute("DELETE FROM text_identity WHERE item IN (\(marks))", chunk)
+                try db.execute("DELETE FROM image_analysis WHERE item IN (\(marks))", chunk)
+                try db.execute("DELETE FROM items WHERE deleted IS NOT NULL AND id IN (\(marks))", chunk)
+            }
+            for value in targets {
+                // Queue the app's own copies in the same write: if moving them
+                // fails now, the queue is retried on the next save or launch.
+                for path in Set([value.path, value.markupBasePath, value.recordingOriginalPath].compactMap { $0 })
+                where files.isAppCopy(URL(fileURLWithPath: path)) {
+                    try db.execute("INSERT OR IGNORE INTO image_markup_garbage VALUES(?)", [.text(path)])
+                }
+                if let file = dragFile(of: value) {
+                    try db.execute("INSERT OR IGNORE INTO image_markup_garbage VALUES(?)", [.text(file.path)])
+                }
+            }
+            return targets
+        }
+        guard !targets.isEmpty else { return 0 }
+        let erased = targets.map(\.id)
+        invalidateTrashUndo(erased); invalidateShelfUndo(erased)
+        // Under the writer lock, so no other instance can capture the same file
+        // between the reference check and the move.
+        drainMarkupGarbage()
+        releaseDerivedFiles(of: targets)
+        changed()
+        return targets.count
+    }
+    /// The per-item text/link file made for drag and copy, when there is one.
+    /// It holds the item's content, so it is queued with the erasing write and
+    /// goes to the system Trash with the app's copies; a failed move is retried
+    /// on the next save or launch.
+    private func dragFile(of value: LibraryRecord) -> URL? {
+        guard value.kind != .image else { return nil }
+        let file = files.inbox.appendingPathComponent(value.kind == .text ? "Texts" : "Links", isDirectory: true)
+            .appendingPathComponent(value.kind == .text ? "Text \(value.id).txt" : "Link \(value.id).webloc")
+        return files.dragFileItem(file) == value.id ? file : nil
+    }
+    /// Link thumbnails of erased records, a cache removed once no link uses it.
+    private func releaseDerivedFiles(of erased: [LibraryRecord]) {
+        let thumbnails = erased.compactMap(\.thumbnailPath)
+        guard !thumbnails.isEmpty, let remaining = try? LibrarySQL.decode(db.rows("SELECT payload FROM items WHERE kind='link'")) else { return }
+        let referenced = Set(remaining.compactMap(\.thumbnailPath))
+        for value in erased {
+            if let path = value.thumbnailPath, !referenced.contains(path) {
+                let file = URL(fileURLWithPath: path)
+                if file.deletingLastPathComponent() == thumbnailsFolder, file.resolvingSymlinksInPath() == file { try? FileManager.default.removeItem(at: file) }
+            }
+        }
+    }
     func markCopied(_ ids: [UUID]) throws { try mutate(ids) { $0.lastCopiedAt = self.now(); $0.captureRevision = UUID() } }
     func prune() throws {
         var expired = [LibraryRecord]()
@@ -1067,7 +1267,7 @@ extension String {
     }
     private func cleanedName(_ name: String) throws -> String { let value = name.trimmingCharacters(in: .whitespacesAndNewlines); guard !value.isEmpty, value.count <= 64, value.rangeOfCharacter(from: .controlCharacters) == nil else { throw HistoryFiles.Failure.invalidDestination }; return value }
     func addTag(_ name: String, to ids: [UUID]) throws {
-        let name = try cleanedName(name.trimmingCharacters(in: CharacterSet(charactersIn: "#"))), folded = name.libraryFolded
+        let name = try cleanedName(name.trimmingCharacters(in: .whitespacesAndNewlines).trimmingCharacters(in: CharacterSet(charactersIn: "#"))), folded = name.libraryFolded
         let existing = try tags().first { $0.name.libraryFolded == folded }, tagID = existing?.id ?? UUID()
         var values = try ids.map { id -> LibraryRecord in guard let value = try item(id) else { throw HistoryFiles.Failure.unsafeFile }; return value }
         for index in values.indices { values[index].retainedAt = values[index].retainedAt ?? now(); try ensureOwned(&values[index]) }

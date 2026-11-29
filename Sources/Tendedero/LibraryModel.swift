@@ -53,6 +53,8 @@ import Combine
     var collectionStats: (() -> (configurations: Int, refreshes: Int)?)?
     var onExportRequested: (() -> Void)?
     var onTrashRequested: (() -> Void)?
+    /// Asks before erasing the selected Trash items for good.
+    var onDeletePermanentlyRequested: (() -> Void)?
     var onCloseRequested: (() -> Void)?
     var onFlushPreview: () -> Bool = { true }
     private var flushingPreview = false
@@ -445,6 +447,22 @@ import Combine
             restoringIDs = priorRestoring
             report(error.localizedDescription)
         }
+    }
+    /// Erases Trash items for good; the window confirms first.
+    func deletePermanently(_ snapshot: [UUID: String]) {
+        guard query.scope == .trash, !snapshot.isEmpty else { return }
+        pendingKeyboardSelection = (nil, query)
+        do { let count = try store.deletePermanently(confirmed: snapshot); report(String(format: L("Deleted %d items permanently"), count)) }
+        catch { pendingKeyboardSelection = nil; report(error.localizedDescription) }
+    }
+    /// Erases the Trash items the confirmation listed. The window says
+    /// "Trash is empty" before asking; afterwards the count is reported even
+    /// when it is 0, because an item trashed again meanwhile is still there.
+    func emptyTrash(_ snapshot: [UUID: String]) {
+        // Set before the store changes: its reload applies the pick, as in deletePermanently.
+        if query.scope == .trash { pendingKeyboardSelection = (nil, query) }
+        do { let count = try store.deletePermanently(confirmed: snapshot); report(String(format: L("Deleted %d items permanently"), count)) }
+        catch { pendingKeyboardSelection = nil; report(error.localizedDescription) }
     }
     func assign(_ folder: UUID, moving: Bool = false) {
         guard flushEdits() else { return }
