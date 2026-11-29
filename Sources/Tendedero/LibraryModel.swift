@@ -455,13 +455,14 @@ import Combine
         do { let count = try store.deletePermanently(confirmed: snapshot); report(String(format: L("Deleted %d items permanently"), count)) }
         catch { pendingKeyboardSelection = nil; report(error.localizedDescription) }
     }
-    /// Erases the Trash items the confirmation listed.
+    /// Erases the Trash items the confirmation listed. The window says
+    /// "Trash is empty" before asking; afterwards the count is reported even
+    /// when it is 0, because an item trashed again meanwhile is still there.
     func emptyTrash(_ snapshot: [UUID: String]) {
-        do {
-            let count = try store.deletePermanently(confirmed: snapshot)
-            if query.scope == .trash { pendingKeyboardSelection = (nil, query) }
-            report(count == 0 ? L("Trash is empty") : String(format: L("Deleted %d items permanently"), count))
-        } catch { report(error.localizedDescription) }
+        // Set before the store changes: its reload applies the pick, as in deletePermanently.
+        if query.scope == .trash { pendingKeyboardSelection = (nil, query) }
+        do { let count = try store.deletePermanently(confirmed: snapshot); report(String(format: L("Deleted %d items permanently"), count)) }
+        catch { pendingKeyboardSelection = nil; report(error.localizedDescription) }
     }
     func assign(_ folder: UUID, moving: Bool = false) {
         guard flushEdits() else { return }

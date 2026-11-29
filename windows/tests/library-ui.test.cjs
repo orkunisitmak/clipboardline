@@ -51,8 +51,8 @@ function fixture({deferInitialState=false,initialVisible=true}={}){
   let renamedTag;if(action==='renameTag'){renamedTag=payload.name.trim().replace(/^#+|#+$/g,'').trim();state.items.forEach(item=>item.tags=item.tags.map(tag=>tag===payload.tag?renamedTag:tag));}
   if(action==='deleteTag')state.items.forEach(item=>item.tags=item.tags.filter(tag=>tag!==payload.tag));
   if(action==='pin')selected.forEach(item=>item.pinned=typeof payload.value==='boolean'?payload.value:!item.pinned);
-  let erased;if(action==='delete'){erased=selected.map(item=>item.id);state.items=state.items.filter(item=>!erased.includes(item.id));}
-  if(action==='emptyTrash'){erased=state.items.filter(item=>item.trashedAt!=null&&payload.confirmed[item.id]===String(item.trashedAt)+':'+(item.trashRevision||'')).map(item=>item.id);state.items=state.items.filter(item=>!erased.includes(item.id));}
+  let erased;if(action==='delete'&&!payload.confirmed){erased=selected.map(item=>item.id);state.items=state.items.filter(item=>!erased.includes(item.id));}
+  if(action==='emptyTrash'||action==='delete'&&payload.confirmed){erased=state.items.filter(item=>item.trashedAt!=null&&payload.confirmed[item.id]===String(item.trashedAt)+':'+(item.trashRevision||'')).map(item=>item.id);state.items=state.items.filter(item=>!erased.includes(item.id));}
    if(action==='restore')selected.forEach(item=>{item.trashedAt=null;item.trashRevision=null;item.retainedAt??=Date.now();});
   if(action==='name')selected.forEach(item=>{item.name=payload.name;item.pinned=true;});
   if(action==='remove'){removed=selected.map(clone);selected.forEach(item=>{if(item.pinned)item.hiddenFromShelf=true;else item.trashedAt=Date.now();});state.canUndo=true;}
@@ -60,7 +60,7 @@ function fixture({deferInitialState=false,initialVisible=true}={}){
   if(action==='copy'&&!payload.keepOpen||action==='paste'||action==='hide')state.windowVisible=false;
   if(action==='show'){state.view='shelves';state.windowVisible=true;state.viewEvent={serial:String(commands.length)};}
   if(action==='library'||action==='settings'){state.view=action;state.windowVisible=true;}
-  const output=clone(state);if(newNote)output.result={id:newNote.id};if(renamedTag!==undefined)output.result={name:renamedTag};if(action==='emptyTrash')output.result={ids:erased};if(action==='searchImages')output.result=await visualSearch(clone(payload));if(cleanupError)output.result={error:cleanupError};subscriber?.(output);
+  const output=clone(state);if(newNote)output.result={id:newNote.id};if(renamedTag!==undefined)output.result={name:renamedTag};if(erased)output.result={ids:erased};if(action==='searchImages')output.result=await visualSearch(clone(payload));if(cleanupError)output.result={error:cleanupError};subscriber?.(output);
   if(delayedReply?.action===action){const pending=delayedReply;delayedReply=null;await pending.promise;}
   return output;
  }};
@@ -314,10 +314,17 @@ test('Delete permanently in Trash confirms with the selected count; Delete, S an
  await f.key('KeyK',{ctrl:true});const row=id=>f.overlay.match(new RegExp('<button[^>]*data-command="'+id+'"[^>]*>'))[0];
  assert.doesNotMatch(row('delete'),/disabled/);assert.doesNotMatch(row('empty-trash'),/disabled/);
  await f.click('execute-command',{command:'delete'});assert.match(f.overlay,/Delete 1 items permanently\? They cannot be restored\./);
- await f.click('confirm-modal');assert.deepEqual(f.commands.filter(value=>value.action==='delete').map(value=>value.payload.ids),[[f.image]]);
+ await f.click('confirm-modal');assert.deepEqual(f.commands.filter(value=>value.action==='delete').map(value=>value.payload),[{confirmed:{[f.image]:'1000:'}}],'Delete permanently sends the Trash generation it confirmed, like Empty Trash');
  assert.deepEqual(cards(f),[f.text1,f.text2]);assert.equal(f.document.getElementById('toast').textContent,'Deleted 1 items permanently');
  await f.key('KeyK',{ctrl:true});await f.click('execute-command',{command:'empty-trash'});assert.match(f.overlay,/Empty Trash and delete 2 items permanently\?/);await f.click('close-modal');
  await f.click('shelves');await f.key('KeyK',{ctrl:true});assert.match(row('empty-trash'),/disabled/,'Empty Trash is a Library action');
+});
+test('Delete permanently keeps an item restored and trashed again while the confirmation is open, like macOS',async()=>{
+ const f=fixture();await f.ready();for(const value of f.state.items.slice(0,3))value.trashedAt=1000;f.api.emit({items:f.state.items});await f.ready();await f.key('KeyL');await f.click('scope',{scope:'trash'});
+ await f.key('KeyK',{ctrl:true});await f.click('execute-command',{command:'delete'});assert.match(f.overlay,/Delete 1 items permanently\?/);
+ Object.assign(f.state.items[0],{trashedAt:1300,trashRevision:'b'});f.api.emit({items:f.state.items});await f.ready();
+ await f.click('confirm-modal');assert.deepEqual(f.commands.filter(value=>value.action==='delete').map(value=>value.payload),[{confirmed:{[f.image]:'1000:'}}]);
+ assert.deepEqual(cards(f),[f.image,f.text1,f.text2],'The new Trash generation was never confirmed');assert.equal(f.document.getElementById('toast').textContent,'Deleted 0 items permanently');
 });
 test('restoring from Trash moves focus and selection to the first remaining item',async()=>{
  const f=fixture();await f.ready();for(const value of f.state.items.slice(0,3))value.trashedAt=1000;f.api.emit({items:f.state.items});await f.ready();await f.key('KeyL');await f.click('scope',{scope:'trash'});assert.deepEqual(cards(f),[f.image,f.text1,f.text2]);

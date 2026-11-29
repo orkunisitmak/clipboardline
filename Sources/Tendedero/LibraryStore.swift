@@ -769,9 +769,14 @@ extension String {
             do {
                 if FileManager.default.fileExists(atPath: path) {
                     // Markup leftovers are favorite copies; permanently deleted
-                    // items also queue clipboard copies. Never anything else.
-                    guard files.isAppCopy(url) else { continue }
-                    _ = try files.trashAppCopy(url)
+                    // items also queue clipboard copies and the drag file of an
+                    // erased text or link. Never anything else.
+                    if let id = files.dragFileItem(url) {
+                        if try item(id) == nil { _ = try files.moveToTrash(url) }
+                    } else {
+                        guard files.isAppCopy(url) else { continue }
+                        _ = try files.trashAppCopy(url)
+                    }
                 }
                 try db.execute("DELETE FROM image_markup_garbage WHERE path=?", [.text(path)])
             } catch { /* Retry on the next save or launch; no permanent deletion. */ }
@@ -1134,6 +1139,9 @@ extension String {
                 where files.isAppCopy(URL(fileURLWithPath: path)) {
                     try db.execute("INSERT OR IGNORE INTO image_markup_garbage VALUES(?)", [.text(path)])
                 }
+                if let file = dragFile(of: value) {
+                    try db.execute("INSERT OR IGNORE INTO image_markup_garbage VALUES(?)", [.text(file.path)])
+                }
             }
             return targets
         }
@@ -1147,16 +1155,18 @@ extension String {
         changed()
         return targets.count
     }
-    /// Files derived from erased records: the per-item text/link files made for
-    /// drag and copy (they hold the item's content, so they go to the system
-    /// Trash with it) and link thumbnails, a cache removed once no link uses it.
+    /// The per-item text/link file made for drag and copy, when there is one.
+    /// It holds the item's content, so it is queued with the erasing write and
+    /// goes to the system Trash with the app's copies; a failed move is retried
+    /// on the next save or launch.
+    private func dragFile(of value: LibraryRecord) -> URL? {
+        guard value.kind != .image else { return nil }
+        let file = files.inbox.appendingPathComponent(value.kind == .text ? "Texts" : "Links", isDirectory: true)
+            .appendingPathComponent(value.kind == .text ? "Text \(value.id).txt" : "Link \(value.id).webloc")
+        return files.dragFileItem(file) == value.id ? file : nil
+    }
+    /// Link thumbnails of erased records, a cache removed once no link uses it.
     private func releaseDerivedFiles(of erased: [LibraryRecord]) {
-        for value in erased where value.kind != .image {
-            let folder = files.inbox.appendingPathComponent(value.kind == .text ? "Texts" : "Links", isDirectory: true)
-            let file = folder.appendingPathComponent(value.kind == .text ? "Text \(value.id).txt" : "Link \(value.id).webloc")
-            guard folder.resolvingSymlinksInPath().path == folder.standardizedFileURL.path, files.isRegularFile(file) else { continue }
-            do { _ = try files.moveToTrash(file) } catch { log.error("A deleted item's drag file could not be moved to the Trash") }
-        }
         let thumbnails = erased.compactMap(\.thumbnailPath)
         guard !thumbnails.isEmpty, let remaining = try? LibrarySQL.decode(db.rows("SELECT payload FROM items WHERE kind='link'")) else { return }
         let referenced = Set(remaining.compactMap(\.thumbnailPath))

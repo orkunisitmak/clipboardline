@@ -168,6 +168,27 @@ test('Empty Trash erases exactly the Trash items the confirmation listed, like m
   assert.deepEqual(new Set(s.modify('emptyTrash',{confirmed:Object.fromEntries(s.data.items.filter(item=>item.trashedAt!=null).map(item=>[item.id,generation(item)]))}).ids),new Set([again.id,late.id]));
   assert.deepEqual(s.data.items.map(item=>item.id).sort(),[restored.id,live.id].sort());
 }));
+test('Delete permanently erases only the Trash generations the confirmation listed, like macOS',()=>fixture((s,time)=>{
+  const generation=item=>String(item.trashedAt)+':'+(item.trashRevision||'');
+  const gone=s.insert('text','synthetic erased note'),again=s.insert('text','trashed again meanwhile'),restored=s.insert('text','restored meanwhile'),left=s.insert('text','erased meanwhile'),late=s.insert('text','trashed after the confirmation');
+  s.modify('trash',{ids:[gone.id,again.id,restored.id,left.id]});
+  const confirmed=Object.fromEntries([gone,again,restored,left].map(value=>[value.id,generation(s.item(value.id))]));
+  // While the confirmation is open: one item is restored, one is restored and trashed again, one is already erased elsewhere, one arrives in Trash.
+  time(2000);s.modify('restore',{ids:[again.id,restored.id]});time(3000);s.modify('trash',{ids:[again.id]});s.modify('delete',{ids:[left.id]});s.modify('trash',{ids:[late.id]});
+  assert.deepEqual(s.modify('delete',{confirmed}).ids,[gone.id],'An item that left Trash does not stop the others');
+  assert.deepEqual(new Set(s.data.items.map(item=>item.id)),new Set([again.id,restored.id,late.id]));assert.ok(s.item(again.id).trashedAt);
+  for(const snapshot of [s.file,s.file+'.backup'])assert.ok(!fs.readFileSync(snapshot,'utf8').includes('synthetic erased note'));
+  assert.deepEqual(s.modify('delete',{confirmed}).ids,[]);assert.throws(()=>s.modify('delete',{confirmed:[late.id]}),/Invalid Trash confirmation/);
+}));
+test('Delete permanently and Empty Trash erase a Trash larger than one selection of 10,000 ids',()=>fixture(s=>{
+  const generation=item=>String(item.trashedAt)+':'+(item.trashRevision||''),{randomUUID}=require('node:crypto');
+  const live=s.insert('text','synthetic live note');
+  for(const [action,count] of [['emptyTrash',10000],['emptyTrash',10001],['delete',10001]]){
+    for(let index=0;index<count;index++)s.data.items.push({...structuredClone(live),id:randomUUID(),text:'synthetic trashed '+index,trashedAt:1000,trashRevision:randomUUID()});
+    const confirmed=Object.fromEntries(s.data.items.filter(item=>item.trashedAt!=null).map(item=>[item.id,generation(item)]));
+    assert.equal(s.modify(action,{confirmed}).ids.length,count,action+' erases all '+count);assert.deepEqual(s.data.items.map(item=>item.id),[live.id]);
+  }
+}));
 test('permanent deletion keeps rasters referenced by live items or recoverable Trash',()=>fixture(s=>{
   const first=s.insert('image',png),file=path.join(s.mediaDirectory,first.imageFile);s.modify('trash',{ids:[first.id]});
   const second=s.insert('image',png);s.modify('delete',{ids:[first.id]});assert.ok(fs.existsSync(file));

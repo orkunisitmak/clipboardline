@@ -44,6 +44,26 @@ import XCTest
         XCTAssertFalse(FileManager.default.fileExists(atPath: file.path), "The drag copy of the text does not outlive it")
     }
 
+    func testDragFileThatCouldNotBeTrashedIsRetriedOnTheNextLaunch() throws {
+        let f = try SyntheticFixture(); defer { f.cleanup() }
+        final class Switch { var failing = true }
+        let trash = fixtureTrash(f.folder), toggle = Switch()
+        let library = try LibraryStore(defaults: f.defaults, inbox: f.inbox, now: { f.date }, moveToTrash: { url in
+            if toggle.failing { throw CocoaError(.fileWriteNoPermission) }
+            return try trash(url)
+        })
+        let text = try XCTUnwrap(library.captureText("private note"))
+        let file = try LibraryTransfer.materialize(text, store: library)
+        try library.trash([text.id])
+        XCTAssertEqual(try library.deletePermanently([text.id]), 1)
+        XCTAssertTrue(FileManager.default.fileExists(atPath: file.path), "The move to the Trash failed this time")
+        toggle.failing = false
+        _ = try store(f)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: file.path), "The erasing write queued it, so the next launch moves it")
+        let trashed = try FileManager.default.contentsOfDirectory(atPath: f.folder.appendingPathComponent(".test-trash").path)
+        XCTAssertTrue(trashed.contains { $0.hasSuffix("-" + file.lastPathComponent) }, "It goes to the system Trash")
+    }
+
     func testItemsOutsideTrashAndFilesStillInUseAreKept() throws {
         let f = try SyntheticFixture(); defer { f.cleanup() }; let library = try store(f)
         let copy = try f.image()

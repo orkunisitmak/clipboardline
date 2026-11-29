@@ -428,7 +428,7 @@ class Store {
     const before=clone(this.data), live=this.liveItems(), undo=clone(this.undoStack), trashUndo=clone(this.trashUndoStack);
     try{return this.modifyTransaction(action,payload);}catch(error){if(!error.committed){this.rollback(before,live);this.undoStack=undo;this.trashUndoStack=trashUndo;}throw error;}
   }
-  modifyTransaction(action, payload = {}) {
+  modifyTransaction(action, payload = {}, erasing = null) {
     const now = this.clock();
     if(action==='trash'||action==='trashUndoably'){
       const selected=ids(payload.ids||(payload.id?[payload.id]:[])),byID=new Map(this.data.items.map(item=>[item.id,item]));
@@ -505,15 +505,16 @@ class Store {
       for (const {before, item} of entries) { item.trashedAt = before.trashedAt; item.trashRevision=before.trashedAt==null?null:crypto.randomUUID(); item.hiddenFromShelf = before.hiddenFromShelf; }
       this.persist(); return;
     }
-    if (action === 'emptyTrash') {
+    if (action === 'emptyTrash' || (action === 'delete' && !erasing && payload.confirmed !== undefined)) {
       // Erases only the Trash items the confirmation listed: one restored, or restored and trashed again, since then stays.
+      // The items go straight to the erase below, so a Trash larger than one selection (10,000 ids) is erased in the same write.
       const confirmed = payload.confirmed;
       if (!confirmed || typeof confirmed !== 'object' || Array.isArray(confirmed)) fail('Invalid Trash confirmation');
-      const ids = this.data.items.filter(item => item.trashedAt != null && Object.hasOwn(confirmed, item.id) && confirmed[item.id] === String(item.trashedAt) + ':' + (item.trashRevision || '')).map(item => item.id);
-      if (ids.length) this.modifyTransaction('delete', {ids});
-      return {ids};
+      const matching = this.data.items.filter(item => item.trashedAt != null && Object.hasOwn(confirmed, item.id) && confirmed[item.id] === String(item.trashedAt) + ':' + (item.trashRevision || ''));
+      if (matching.length) this.modifyTransaction('delete', {}, matching);
+      return {ids: matching.map(item => item.id)};
     }
-    const items = this.selected(payload.ids || (payload.id ? [payload.id] : []));
+    const items = erasing || this.selected(payload.ids || (payload.id ? [payload.id] : []));
     if (!items.length) fail('Select an item first');
     if (action === 'remove') {
       this.undoStack.push(items.map(i => ({id: i.id, trashedAt: i.trashedAt, hiddenFromShelf: i.hiddenFromShelf})));

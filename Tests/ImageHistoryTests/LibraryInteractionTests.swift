@@ -63,6 +63,23 @@ import XCTest
         model.deletePermanently(snapshot); wait { model.ids.isEmpty && !model.loading }
         XCTAssertNil(try store.item(note.id))
     }
+    func testEmptyTrashReportsWhatItErasedAndSelectsTheFirstRemainingItemLikeWindows() throws {
+        let f = try SyntheticFixture(); defer { f.cleanup() }; let store = try library(f)
+        var ids = [UUID](); for n in 1...3 { f.date += 60; ids.append(try XCTUnwrap(store.captureText("Trashed \(n)")).id) }
+        try store.trash(ids)
+        let model = LibraryModel(store: store)
+        model.changeScope(.trash); wait { model.ids.count == 3 && !model.loading }
+        // Restored and trashed again while the confirmation was open: nothing is erased, yet Trash is not empty.
+        let stale = try store.trashSnapshot([ids[0]])
+        try store.restore([ids[0]]); try store.trash([ids[0]]); wait { model.ids.count == 3 && !model.loading }
+        model.emptyTrash(stale); wait { !model.loading }
+        XCTAssertEqual(model.notice, String(format: L("Deleted %d items permanently"), 0))
+        XCTAssertEqual(model.ids.count, 3)
+        XCTAssertTrue(model.select(ids[1]))
+        model.emptyTrash(try store.trashSnapshot([ids[1], ids[2]])); wait { model.ids.count == 1 && !model.loading }
+        XCTAssertEqual(model.notice, String(format: L("Deleted %d items permanently"), 2))
+        XCTAssertEqual(model.focusedID, ids[0], "The first item left in Trash takes the selection")
+    }
     func testNewNoteIsTitledByItsFirstLineLikeWindows() throws {
         let f = try SyntheticFixture(); defer { f.cleanup() }; let store = try library(f)
         let model = LibraryModel(store: store)
