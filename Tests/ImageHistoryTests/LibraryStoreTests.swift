@@ -195,6 +195,12 @@ import XCTest
         XCTAssertEqual(Set(try library.query(LibraryQuery(scope: .recent, domain: "YouTube.com")).map(\.id)), Set(expected))
         XCTAssertEqual(try library.query(LibraryQuery(scope: .recent, domain: "WWW.YouTube.com.")).count, 3)
         XCTAssertTrue(try library.query(LibraryQuery(scope: .recent, domain: "%youtube.com")).isEmpty)
+        let note = try XCTUnwrap(library.captureText("Plain note"))
+        let allIDs = Set(try library.query(LibraryQuery(scope: .recent)).map(\.id))
+        XCTAssertTrue(allIDs.contains(note.id))
+        for dotOnly in [".", "...", " . "] {
+            XCTAssertEqual(Set(try library.query(LibraryQuery(scope: .recent, domain: dotOnly)).map(\.id)), allIDs, dotOnly)
+        }
     }
     func testBlankOrPaddedItemNameIsIgnoredOrTrimmedLikeWindows() throws {
         let f = try SyntheticFixture(); defer { f.cleanup() }; let library = try store(f)
@@ -213,6 +219,8 @@ import XCTest
         let tag = try XCTUnwrap(library.tags().first); try library.renameTag(tag.id, name: "#urgent")
         XCTAssertEqual(try library.tags().map(\.name), ["urgent"])
         try library.addTag("#urgent", to: [second.id])
+        try library.addTag(" #urgent ", to: [second.id])
+        XCTAssertThrowsError(try library.addTag(" ## ", to: [second.id]))
         XCTAssertEqual(try library.tags().map(\.name), ["urgent"])
         XCTAssertThrowsError(try library.renameTag(tag.id, name: "##"))
         let revision = library.revision
@@ -233,6 +241,61 @@ import XCTest
         XCTAssertEqual(try library.query(LibraryQuery(search: "DROP TABLE")).count, 1)
         try library.removeTag(tag.id); XCTAssertTrue(try library.query(LibraryQuery(search: "DROP TABLE")).isEmpty)
         XCTAssertEqual(try library.item(record.id)?.text, "İLK çekim 中文 👋")
+    }
+    func testSearchMatchesTurkishDotlessIAndRefoldsOlderRows() throws {
+        let f = try SyntheticFixture(); defer { f.cleanup() }; var library = try store(f); library.waitForSearchRefold()
+        let record = try XCTUnwrap(library.captureText("Işık ISPARTA ısı"))
+        try library.retain([record.id])
+        for query in ["ışık", "ısparta", "ISI", "isik", "ISPARTA"] { XCTAssertEqual(try library.query(LibraryQuery(search: query)).first?.id, record.id, query) }
+        let db = try LibraryDatabase(url: library.databaseURL)
+        try db.execute("UPDATE items SET search=? WHERE id=?", [.text("isık ısparta ısı"), .text(record.id.uuidString)])
+        try db.execute("DELETE FROM search_fts WHERE id=?", [.text(record.id.uuidString)])
+        try db.execute("INSERT INTO search_fts(id,content) VALUES(?,?)", [.text(record.id.uuidString), .text("isık ısparta ısı")])
+        try db.execute("DELETE FROM metadata WHERE key='search-fold-v2'")
+        library = try store(f); library.waitForSearchRefold()
+        XCTAssertEqual(try library.query(LibraryQuery(search: "ışık")).first?.id, record.id)
+        XCTAssertEqual(try db.rows("SELECT value FROM metadata WHERE key='search-fold-v2'").count, 1)
+    }
+    func testSearchKeepsLigaturesAndEszettLikeWindows() throws {
+        let f = try SyntheticFixture(); defer { f.cleanup() }; let library = try store(f); library.waitForSearchRefold()
+        let record = try XCTUnwrap(library.captureText("ﬁnance Straße"))
+        try library.retain([record.id])
+        XCTAssertEqual(try library.query(LibraryQuery(search: "ﬁnance")).first?.id, record.id)
+        XCTAssertTrue(try library.query(LibraryQuery(search: "finance")).isEmpty)
+        XCTAssertTrue(try library.query(LibraryQuery(search: "strasse")).isEmpty)
+    }
+    func testSearchRefoldsLegacyImageOCRAfterReopen() throws {
+        let f = try SyntheticFixture(); defer { f.cleanup() }
+        var library = try store(f); library.waitForSearchRefold()
+        let image = try library.captureImage(f.image())
+        try library.retain([image.id])
+        let db = try LibraryDatabase(url: library.databaseURL)
+        try db.execute("INSERT INTO image_analysis(item,path,fingerprint,version,content,ocr,vectors) VALUES(?,?,?,?,?,?,?)", [
+            .text(image.id.uuidString), .text(try XCTUnwrap(image.path)), .text("synthetic"), .text("vision-ocr-v1"),
+            .text("isık"), .text("Işık"), .blob(Data())
+        ])
+        try db.execute("DELETE FROM metadata WHERE key='search-fold-v2'")
+        library = try store(f); library.waitForSearchRefold()
+        XCTAssertEqual(try library.query(LibraryQuery(search: "ışık")).first?.id, image.id)
+    }
+    func testUndoTrashSurvivesASearchRefoldOfTheTrashedRow() throws {
+        let f = try SyntheticFixture(); defer { f.cleanup() }; let library = try store(f); library.waitForSearchRefold()
+        let record = try XCTUnwrap(library.captureText("Işık"))
+        try library.trashUndoably([record.id])
+        let db = try LibraryDatabase(url: library.databaseURL)
+        try db.execute("UPDATE items SET search=? WHERE id=?", [.text("changed by a re-fold"), .text(record.id.uuidString)])
+        XCTAssertEqual(try library.undoTrash(), [record.id])
+    }
+    func testDotlessITagAndFolderNamesStayDistinct() throws {
+        let f = try SyntheticFixture(); defer { f.cleanup() }; let library = try store(f)
+        let record = try XCTUnwrap(library.captureText("Işık"))
+        try library.addTag("kır", to: [record.id]); try library.addTag("kir", to: [record.id])
+        XCTAssertEqual(try library.tags().count, 2)
+        _ = try library.createCollection("kır"); _ = try library.createCollection("kir")
+        XCTAssertEqual(try library.collections().count, 2)
+        try library.retain([record.id])
+        XCTAssertEqual(try library.query(LibraryQuery(search: "kir")).first?.id, record.id)
+        XCTAssertEqual(try library.query(LibraryQuery(search: "ışık")).first?.id, record.id)
     }
     func testTrashRestoresContentAndRelationshipsWithoutMovingOriginal() throws {
         let f = try SyntheticFixture(); defer { f.cleanup() }; let library = try store(f)
@@ -316,6 +379,18 @@ import XCTest
         try library.restore([item.id]); try library.prune(); XCTAssertNil(try library.item(item.id)?.deletedAt)
         f.date.addTimeInterval(31 * 86400); try library.prune(); XCTAssertTrue(try library.item(item.id)?.deletedAt != nil)
     }
+    func testRecapturedLinkMovesToFrontWithAnUnchangedClock() throws {
+        let f = try SyntheticFixture(); defer { f.cleanup() }; let library = try store(f)
+        let urlA = URL(string: "https://example.com/a")!, urlB = URL(string: "https://example.com/b")!, urlC = URL(string: "https://example.com/c")!
+        let a = try library.captureLink(urlA), b = try library.captureLink(urlB)
+        XCTAssertEqual(try library.shelfItems(.link).map(\.id), [b.id, a.id])
+        // Recopying A on the exact same clock tick must move A ahead of B, and a new link C must stay ahead of A.
+        let again = try library.captureLink(urlA)
+        XCTAssertEqual(again.id, a.id)
+        XCTAssertEqual(try library.shelfItems(.link).map(\.id), [a.id, b.id])
+        let c = try library.captureLink(urlC)
+        XCTAssertEqual(try library.shelfItems(.link).map(\.id), [c.id, a.id, b.id])
+    }
     func testUndoTakeDownDoesNotHangATextOrLinkTwiceAfterItWasCopiedAgain() throws {
         let f = try SyntheticFixture(); defer { f.cleanup() }; let library = try store(f)
         let text = try XCTUnwrap(library.captureText("Hang once")), link = try library.captureLink(URL(string: "https://example.com/hang-once")!)
@@ -337,6 +412,19 @@ import XCTest
         let other = try library.captureLink(URL(string: "https://example.com/a?page=1")!); try library.removeFromShelf([other.id])
         f.date.addTimeInterval(10); _ = try library.captureLink(URL(string: "https://example.com/a?page=2")!)
         XCTAssertEqual(try library.undoShelfRemoval(), [other.id])
+    }
+    func testUndoTakeDownDoesNotLetALibraryNoteBlockAClipboardCopy() throws {
+        let f = try SyntheticFixture(); defer { f.cleanup() }; let library = try store(f)
+        let note = try library.createNote(); try library.update(note.id) { $0.text = "Meeting agenda" }
+        let copy = try XCTUnwrap(library.captureText("Meeting agenda"))
+        XCTAssertNotEqual(copy.id, note.id)
+        try library.removeFromShelf([copy.id])
+        XCTAssertEqual(try library.undoShelfRemoval(), [copy.id])
+        XCTAssertEqual(Set(try library.shelfItems(.text).map(\.id)), [note.id, copy.id])
+        // Taking down the Library note while the clipboard copy is on the shelf also remains undoable.
+        try library.removeFromShelf([note.id])
+        XCTAssertEqual(try library.undoShelfRemoval(), [note.id])
+        XCTAssertEqual(Set(try library.shelfItems(.text).map(\.id)), [note.id, copy.id])
     }
     func testUndoTakeDownSeesATextEditedByAnOlderAppWhileOpen() throws {
         let f = try SyntheticFixture(); defer { f.cleanup() }; let library = try store(f)
