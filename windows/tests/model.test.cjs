@@ -149,6 +149,46 @@ test('permanent deletion purges orphan managed rasters and refreshes both JSON s
   for(const file of [s.file,s.file+'.backup']){const snapshot=JSON.parse(fs.readFileSync(file,'utf8'));assert.equal(snapshot.items.length,0);assert.ok(!fs.readFileSync(file,'utf8').includes(secret.text));}
   assert.equal(s.publicState().needsDeletionCleanup,false);
 }));
+test('Empty Trash erases exactly the Trash items the confirmation listed, like macOS',()=>fixture((s,time)=>{
+  const generation=item=>String(item.trashedAt)+':'+(item.trashRevision||'');
+  const gone=s.insert('text','synthetic emptied note'),image=s.insert('image',png),file=image.imageFile,restored=s.insert('text','restored meanwhile'),again=s.insert('text','trashed again meanwhile'),late=s.insert('text','trashed after the confirmation'),live=s.insert('text','never trashed');
+  s.modify('trash',{ids:[gone.id,image.id,restored.id]});s.modify('remove',{ids:[again.id]});
+  const confirmed=Object.fromEntries(s.publicState().items.filter(item=>item.trashedAt!=null).map(item=>[item.id,generation(item)]));
+  assert.equal(Object.keys(confirmed).length,4);
+  // While the confirmation is open: one item is restored, one is restored and trashed again, one arrives in Trash.
+  time(2000);s.modify('restore',{ids:[restored.id,again.id]});time(3000);s.modify('remove',{ids:[again.id]});s.modify('trash',{ids:[late.id]});
+  assert.deepEqual(new Set(s.modify('emptyTrash',{confirmed}).ids),new Set([gone.id,image.id]));
+  assert.deepEqual(new Set(s.data.items.map(item=>item.id)),new Set([restored.id,again.id,late.id,live.id]));
+  assert.equal(s.item(restored.id).trashedAt,null);assert.ok(s.item(again.id).trashedAt);assert.ok(s.item(late.id).trashedAt);
+  assert.equal(fs.existsSync(path.join(s.mediaDirectory,file)),false);
+  for(const snapshot of [s.file,s.file+'.backup'])assert.ok(!fs.readFileSync(snapshot,'utf8').includes('synthetic emptied note'));
+  // Nothing left of that confirmation: a second run erases nothing, and a malformed one is refused.
+  assert.deepEqual(s.modify('emptyTrash',{confirmed}).ids,[]);assert.equal(s.data.items.length,4);
+  assert.throws(()=>s.modify('emptyTrash',{confirmed:[late.id]}),/Invalid Trash confirmation/);assert.throws(()=>s.modify('emptyTrash',{}),/Invalid Trash confirmation/);
+  assert.deepEqual(new Set(s.modify('emptyTrash',{confirmed:Object.fromEntries(s.data.items.filter(item=>item.trashedAt!=null).map(item=>[item.id,generation(item)]))}).ids),new Set([again.id,late.id]));
+  assert.deepEqual(s.data.items.map(item=>item.id).sort(),[restored.id,live.id].sort());
+}));
+test('Delete permanently erases only the Trash generations the confirmation listed, like macOS',()=>fixture((s,time)=>{
+  const generation=item=>String(item.trashedAt)+':'+(item.trashRevision||'');
+  const gone=s.insert('text','synthetic erased note'),again=s.insert('text','trashed again meanwhile'),restored=s.insert('text','restored meanwhile'),left=s.insert('text','erased meanwhile'),late=s.insert('text','trashed after the confirmation');
+  s.modify('trash',{ids:[gone.id,again.id,restored.id,left.id]});
+  const confirmed=Object.fromEntries([gone,again,restored,left].map(value=>[value.id,generation(s.item(value.id))]));
+  // While the confirmation is open: one item is restored, one is restored and trashed again, one is already erased elsewhere, one arrives in Trash.
+  time(2000);s.modify('restore',{ids:[again.id,restored.id]});time(3000);s.modify('trash',{ids:[again.id]});s.modify('delete',{ids:[left.id]});s.modify('trash',{ids:[late.id]});
+  assert.deepEqual(s.modify('delete',{confirmed}).ids,[gone.id],'An item that left Trash does not stop the others');
+  assert.deepEqual(new Set(s.data.items.map(item=>item.id)),new Set([again.id,restored.id,late.id]));assert.ok(s.item(again.id).trashedAt);
+  for(const snapshot of [s.file,s.file+'.backup'])assert.ok(!fs.readFileSync(snapshot,'utf8').includes('synthetic erased note'));
+  assert.deepEqual(s.modify('delete',{confirmed}).ids,[]);assert.throws(()=>s.modify('delete',{confirmed:[late.id]}),/Invalid Trash confirmation/);
+}));
+test('Delete permanently and Empty Trash erase a Trash larger than one selection of 10,000 ids',()=>fixture(s=>{
+  const generation=item=>String(item.trashedAt)+':'+(item.trashRevision||''),{randomUUID}=require('node:crypto');
+  const live=s.insert('text','synthetic live note');
+  for(const [action,count] of [['emptyTrash',10000],['emptyTrash',10001],['delete',10001]]){
+    for(let index=0;index<count;index++)s.data.items.push({...structuredClone(live),id:randomUUID(),text:'synthetic trashed '+index,trashedAt:1000,trashRevision:randomUUID()});
+    const confirmed=Object.fromEntries(s.data.items.filter(item=>item.trashedAt!=null).map(item=>[item.id,generation(item)]));
+    assert.equal(s.modify(action,{confirmed}).ids.length,count,action+' erases all '+count);assert.deepEqual(s.data.items.map(item=>item.id),[live.id]);
+  }
+}));
 test('permanent deletion keeps rasters referenced by live items or recoverable Trash',()=>fixture(s=>{
   const first=s.insert('image',png),file=path.join(s.mediaDirectory,first.imageFile);s.modify('trash',{ids:[first.id]});
   const second=s.insert('image',png);s.modify('delete',{ids:[first.id]});assert.ok(fs.existsSync(file));
@@ -365,6 +405,16 @@ test('pin on a mixed selection pins every item and only a fully pinned selection
 }));
 test('a note or edited text over 1 MiB of UTF-8 bytes is refused like on macOS',()=>fixture(s=>{const item=s.insert('text','x');const big='ş'.repeat(600000);assert.throws(()=>s.modify('note',{ids:[item.id],note:big}),/Invalid text/);assert.throws(()=>s.modify('editText',{ids:[item.id],text:big}),/Invalid text/);assert.throws(()=>s.insert('text',big),/Invalid text/);s.modify('note',{ids:[item.id],note:'ş'.repeat(500000)});assert.equal(s.data.items[0].note.length,500000);}));
 test('an item can get a 51st tag, like on the Mac',()=>fixture(s=>{const item=s.insert('text','hello');for(let i=1;i<=51;i++)s.modify('tag',{ids:[item.id],tags:[...s.item(item.id).tags,'tag'+i]});assert.equal(s.item(item.id).tags.length,51);}));
+test('captured images stop at the macOS 40 MP limit while imported ones keep the larger limit',()=>fixture(s=>{
+ const header=(width,height)=>{const bytes=Buffer.from(png);bytes.writeUInt32BE(width,16);bytes.writeUInt32BE(height,20);return bytes;};
+ assert.equal(s.insert('image',header(8000,5000)).kind,'image');
+ assert.throws(()=>s.insert('image',header(8000,6000)),/Image is too large/);
+ assert.equal(s.insert('image',header(8000,6000),{fullSize:true}).kind,'image');
+ assert.throws(()=>s.insert('image',header(10000,8001),{fullSize:true}),/Image is too large/);
+ const padded=Buffer.concat([header(100,100),Buffer.alloc(33*1024*1024)]);
+ assert.throws(()=>s.insert('image',padded),/Invalid PNG image/);
+ assert.equal(s.insert('image',padded,{fullSize:true}).kind,'image');
+}));
 test('a Library inspector title over 200 characters is saved like on the Mac',()=>fixture(s=>{const item=s.insert('text','hello'),title='Quarterly planning notes '.repeat(10).trim();assert.equal(title.length,249);s.modify('details',{ids:[item.id],id:item.id,name:title});assert.equal(s.item(item.id).name,title);assert.throws(()=>s.modify('details',{ids:[item.id],id:item.id,name:'ş'.repeat(600000)}),/Invalid text/);assert.equal(s.item(item.id).name,title);}));
 
 test('renaming a tag to the name it already has changes nothing and keeps Trash undo',()=>fixture(s=>{

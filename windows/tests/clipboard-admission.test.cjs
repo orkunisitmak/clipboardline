@@ -28,8 +28,15 @@ test('shared external private-marker contract rejects any item before requesting
 test('shared clipboard text contract rejects only whitespace and preserves accepted bytes',async()=>{
  for(const row of contract.textCases){const api=board([{'text/plain':row.value}]),result=await read(api);assert.equal(!!result,row.capture,row.name);if(row.capture)assert.deepEqual(Buffer.from(result.value),Buffer.from(row.value),row.name);}
 });
-test('a payment identifier with a linked HTML copy is still excluded',async()=>{
- for(const row of contract.textCases.filter(row=>!row.capture&&/\d/.test(row.value))){const api=board([{'text/plain':row.value,'text/html':`<a href="https://example.com/pay">${row.value}</a>`}]);assert.equal(await read(api),null,row.name);}
+test('a payment identifier with a linked HTML, bookmark, or URI-list copy is still excluded',async()=>{
+ for(const row of contract.textCases.filter(row=>!row.capture&&/\d/.test(row.value))){
+  assert.equal(await read(board([{'text/plain':row.value,'text/html':`<a href="https://example.com/pay">${row.value}</a>`}])),null,row.name+' html+plain');
+  assert.equal(await read(board([{'text/html':`<a href="https://example.com/pay">${row.value}</a>`}])),null,row.name+' html-only');
+  assert.equal(await read(board([{'text/plain':row.value,'electron application/bookmark':{title:'Pay',url:'https://example.com/pay'}}])),null,row.name+' bookmark+plain');
+  assert.equal(await read(board([{'electron application/bookmark':{title:row.value,url:'https://example.com/pay'}}])),null,row.name+' bookmark-title');
+  assert.equal(await read(board([{'text/plain':row.value,'text/uri-list':'https://example.com/pay\r\n'}])),null,row.name+' uri-list+plain');
+ }
+ assert.equal(await read(board([{'text/html':'<a href="https://example.com/pay">4111&nbsp;1111\n1111 1111</a>'}])),null,'html-only nbsp+newline');
 });
 test('changed generation before payload never reads content and requests a fresh attempt',async()=>{
  const api=board([{'text/plain':'stale public'}],{duringFormats:value=>value.advance()});
@@ -82,7 +89,7 @@ test('rich linked copies prefer the Electron bookmark URL when link capture is e
  const api=board([{'text/plain':'OpenAI docs','electron application/bookmark':{title:'OpenAI docs',url:'https://platform.openai.com/docs'}}]);
  const result=await read(api);
  assert.deepEqual([result.kind,result.value],['link','https://platform.openai.com/docs']);
- assert.deepEqual(api.requests,['electron application/bookmark']);
+ assert.deepEqual(api.requests,['text/plain','electron application/bookmark']);
 });
 test('bookmark copies are not read when link capture is disabled',async()=>{
  const api=board([{'text/plain':'OpenAI docs','electron application/bookmark':{title:'OpenAI docs',url:'https://platform.openai.com/docs'}}]);
@@ -94,7 +101,7 @@ test('invalid bookmark URLs fall back to the text label',async()=>{
  const api=board([{'text/plain':'OpenAI docs','electron application/bookmark':{title:'OpenAI docs',url:'file:///private/report.pdf'}}]);
  const result=await read(api);
  assert.deepEqual([result.kind,result.value],['text','OpenAI docs']);
- assert.deepEqual(api.requests,['electron application/bookmark','text/plain']);
+ assert.deepEqual(api.requests,['text/plain','electron application/bookmark']);
 });
 test('shared linked representation rows save the single-link destination or keep the exact text',async()=>{
  for(const row of contract.linkedRepresentationCases){
@@ -180,4 +187,10 @@ test('an identical later copy is a new generation, so a deleted or hidden item i
  const state={sequence:0},first=board([{'text/plain':'same synthetic text'}]),second=board([{'text/plain':'same synthetic text'}]);second.advance();
  const a=await read(first),b=await read(second);assert.equal(a.fingerprint,b.fingerprint);assert.notEqual(a.sequence,b.sequence);
  assert.equal(repeatedGeneration(state,a),false);assert.equal(repeatedGeneration(state,a),true);assert.equal(repeatedGeneration(state,b),false);
+});
+function headerPNG(width,height,size=64){const bytes=Buffer.alloc(size);Buffer.from('89504e470d0a1a0a','hex').copy(bytes);bytes.writeUInt32BE(width,16);bytes.writeUInt32BE(height,20);return bytes;}
+test('a clipboard image over the macOS 40 MP or 32 MB limit is skipped without a notice',async()=>{
+ const accepted=await read(board([{'image/png':headerPNG(8000,5000)}]));assert.equal(accepted.kind,'image');
+ assert.equal(await read(board([{'image/png':headerPNG(8000,6000)}])),null);
+ assert.equal(await read(board([{'image/png':headerPNG(100,100,32*1024*1024+1)}])),null);
 });
