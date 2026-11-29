@@ -18,7 +18,7 @@ final class Markup: NSObject, NSSharingServiceDelegate {
         guard let service = NSSharingService(named: Markup.serviceName),
               service.canPerform(withItems: [url]) else {
             // Without the extension, Preview is the closest thing.
-            NSWorkspace.shared.open(url)
+            ExternalOpen.openMediaFile(url)
             return
         }
         editing = url

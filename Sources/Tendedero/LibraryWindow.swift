@@ -450,7 +450,7 @@ final class LibraryNativeWindow: NSWindow {
                     }
                     if let url = record.linkURL {
                         Text(url.absoluteString).font(.caption).foregroundStyle(.secondary).textSelection(.enabled)
-                        Button(L("Open in browser")) { NSWorkspace.shared.open(url) }
+                        Button(L("Open in browser")) { ExternalOpen.openWebURL(url) }
                         if record.metadataState == "failed" { Text(L("Preview unavailable; your link is saved")).font(.caption).foregroundStyle(.secondary) }
                         Button(L("Refresh link preview")) { actions?.onRefreshLink?(record.id) }.controlSize(.small)
                     }
