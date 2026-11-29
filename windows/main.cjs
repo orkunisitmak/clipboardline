@@ -233,7 +233,10 @@ async function writeClipboard(selected) {
 }
 // A failed copy must not go unseen, or the old clipboard gets pasted by mistake: open the shelves first.
 async function captureNotCopied(text){if(!desiredVisible)await show('shelves');notify(text);}
-function copyCapture(item){return copyNewCapture({settings:store.data.settings,item,items:store.data.items,write:writeClipboard,pasting:pastePromise!==null||Date.now()<pasteSettlesAt,failed:captureNotCopied});}
+// A capture that arrived during a direct paste or its settle time stays off the
+// clipboard even when its shelves take longer than that to open.
+function pastingNow(){return pastePromise!==null||Date.now()<pasteSettlesAt;}
+function copyCapture(item,arrivedPasting){return copyNewCapture({settings:store.data.settings,item,items:store.data.items,write:writeClipboard,pasting:arrivedPasting||pastingNow(),failed:captureNotCopied});}
 async function copy(payload,paste=false) {
   if(pastePromise)return pastePromise;
   const selected=store.selected(ids(payload.ids));
@@ -282,7 +285,7 @@ async function capture() {
     const display=screen.getDisplayNearestPoint(screen.getCursorScreenPoint());
     const sources=await desktopCapturer.getSources({types:['screen'],thumbnailSize:{width:Math.round(display.size.width*display.scaleFactor),height:Math.round(display.size.height*display.scaleFactor)}});
     const source=sources.find(s=>s.display_id===String(display.id))||sources[0];if(!source||source.thumbnail.isEmpty())throw new Error('Screen capture is unavailable');
-    const item=store.insert('image',source.thumbnail.toPNG(),{fullSize:true});queueOCR(item.id);refreshImageSearch();await show('shelves',{selectId:item.id,kind:'image',preview:true,crop:true});await copyCapture(item);return{id:item.id};
+    const item=store.insert('image',source.thumbnail.toPNG(),{fullSize:true}),arrivedPasting=pastingNow();queueOCR(item.id);refreshImageSearch();await show('shelves',{selectId:item.id,kind:'image',preview:true,crop:true});await copyCapture(item,arrivedPasting);return{id:item.id};
   }catch(error){if(wasVisible)await show(view);throw error;}
 }
 async function ocr(id,quiet=false){if(ocrJobs.has(id))return ocrJobs.get(id);const promise=recognize(id,quiet);ocrJobs.set(id,promise);try{return await promise;}finally{ocrJobs.delete(id);}}
@@ -333,7 +336,7 @@ function systemScreenshotFolder(resolve) {
   return systemScreenshots;
 }
 function configureWatchers(resolve=true) {
-  folderWatchers??=new FolderWatchers({importFile,notify,closing:()=>closing,imported:record=>{broadcast();void (async()=>{if(store.data.settings.openAfterScreenshot)await show('shelves',{selectId:record.id,kind:'image'});await copyCapture(record);})().catch(err=>{console.warn('Watch folder import error:',err?.message||err);});}});
+  folderWatchers??=new FolderWatchers({importFile,notify,closing:()=>closing,imported:record=>{broadcast();const arrivedPasting=pastingNow();void (async()=>{if(store.data.settings.openAfterScreenshot)await show('shelves',{selectId:record.id,kind:'image'});await copyCapture(record,arrivedPasting);})().catch(err=>{console.warn('Watch folder import error:',err?.message||err);});}});
   folderWatchers.configure(watchedFolders(store.data.settings,systemScreenshotFolder(resolve)));
 }
 let shortcutRegistry,shortcutRecording=null;
