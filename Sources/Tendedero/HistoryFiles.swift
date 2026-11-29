@@ -51,6 +51,16 @@ struct HistoryFiles {
 
     func isAppCopy(_ url: URL) -> Bool { isClipboardCopy(url) || isFavoriteCopy(url) }
 
+    /// The file the Library made to drag or copy a text or link item
+    /// ("Text <id>.txt", "Link <id>.webloc"); it holds the item's content.
+    func dragFileItem(_ url: URL) -> UUID? {
+        for (prefix, folder, allowed) in [("Text ", "Texts", "txt"), ("Link ", "Links", "webloc")]
+        where isNamedCopy(url, prefix: prefix, folder: inbox.appendingPathComponent(folder, isDirectory: true), allowed: [allowed]) {
+            return UUID(uuidString: String(url.deletingPathExtension().lastPathComponent.dropFirst(prefix.count)))
+        }
+        return nil
+    }
+
     /// Markup flattens to PNG even when the original was JPEG/HEIC. Preserve
     /// the recognizable filename while ensuring the extension matches bytes.
     static func exportName(for url: URL, originalPath: String?) -> String {
