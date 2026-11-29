@@ -132,6 +132,12 @@
         "windows": "Store.insert matches a live image by its managed PNG hash and moves it to the front; model.test.cjs 'exact image recopy moves the image in front of another image and preserves saved organization' covers it."
       },
       {
+        "id": "clipboard-image-limit",
+        "behavior": "A copied image larger than 40,000,000 pixels or 32 MB is not captured, and no notice is shown, so the same copy is skipped on both platforms; a copied image within both limits lands on the Image shelf.",
+        "macos": "ClipboardWatcher.validatedPNG rejects data over maximumDataBytes (32 MB) and images over maximumPixelCount (40,000,000); ClipboardWatcherTests.testValidationRejectsEmptyOversizedAndMislabeledData covers it.",
+        "windows": "readClipboardContent in lib/clipboard-policy.cjs skips a PNG over 32 MB or 40,000,000 pixels and Store.insert refuses one, while files imported from disk keep the larger limit; clipboard-admission.test.cjs and model.test.cjs cover it."
+      },
+      {
         "id": "link-tracking-parameters",
         "behavior": "Copying a link again that differs only by tracking query parameters (names starting with utm_, fbclid or gclid, in any letter case) is the same item: it is refreshed and keeps its first stored address, and links whose other parameters or fragment differ stay separate.",
         "macos": "LinkIdentity.normalized drops those parameters before LibraryStore.captureLink matches an existing item; CrossPlatformBehaviorContractTests runs the tracking-parameter-links scenario through LibraryStore.captureLink, and LibraryStoreTests.testLinkIdentityPreservesMeaningfulParametersAndDeduplicatesVideoForms covers it.",
