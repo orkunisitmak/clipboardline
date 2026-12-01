@@ -1,6 +1,6 @@
 'use strict';
 
-const PEEK_DURATION_MS = 2500;
+const PEEK_DURATION_MS = 1500;
 const RETRACT_DELAY_MS = 500;
 
 /**

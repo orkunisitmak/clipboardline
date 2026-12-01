@@ -3,6 +3,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const { PeekController, PEEK_DURATION_MS, RETRACT_DELAY_MS } = require('../lib/peek-controller.cjs');
+const { CLOSE_MS } = require('../lib/shelf-motion.cjs');
 
 function createClock() {
   let time = 1000;
@@ -44,7 +45,9 @@ test('PeekController requires an onExpire callback', () => {
   assert.throws(() => new PeekController(), TypeError);
 });
 
-test('timed peek expires after 2500ms unless canceled', () => {
+test('timed peek keeps total duration including close motion under 2000ms unless canceled', () => {
+  assert.equal(PEEK_DURATION_MS, 1500);
+  assert.ok(PEEK_DURATION_MS + CLOSE_MS < 2000);
   const clock = createClock();
   const expired = [];
   const peek = new PeekController({
@@ -59,7 +62,7 @@ test('timed peek expires after 2500ms unless canceled', () => {
   assert.equal(peek.held, false);
   assert.equal(peek.generation, 7);
 
-  clock.advance(2499);
+  clock.advance(PEEK_DURATION_MS - 1);
   assert.deepEqual(expired, []);
   assert.equal(peek.active, true);
 
@@ -120,7 +123,7 @@ test('hold pauses expiration indefinitely and release retracts after 500ms once 
   assert.equal(peek.active, false);
 });
 
-test('brief hover and early release still respects the remainder of the 2500ms peek window', () => {
+test('brief hover and early release still respects the remainder of the peek window', () => {
   const clock = createClock();
   const expired = [];
   const peek = new PeekController({
@@ -136,7 +139,7 @@ test('brief hover and early release still respects the remainder of the 2500ms p
   clock.advance(200);
   peek.release();
 
-  clock.advance(2099);
+  clock.advance(PEEK_DURATION_MS - 401);
   assert.deepEqual(expired, []);
   clock.advance(1);
   assert.deepEqual(expired, [5]);
@@ -165,9 +168,9 @@ test('second capture renews deadline and preserves active hover hold until relea
   clock.advance(500);
   assert.deepEqual(expired, []);
 
-  // Releasing 500ms after renewal still waits the remaining 2000ms of the renewed peek.
+  // Releasing 500ms after renewal still waits the remaining portion of the renewed peek.
   assert.equal(peek.release(), true);
-  clock.advance(1999);
+  clock.advance(PEEK_DURATION_MS - 501);
   assert.deepEqual(expired, []);
   clock.advance(1);
   assert.deepEqual(expired, [9]);
@@ -184,7 +187,7 @@ test('non-hovered renewal extends expiration and new generation supersedes old g
   });
 
   peek.start(1);
-  clock.advance(2000);
+  clock.advance(PEEK_DURATION_MS - 400);
   peek.start(1, PEEK_DURATION_MS);
   clock.advance(600);
   assert.deepEqual(expired, []);
