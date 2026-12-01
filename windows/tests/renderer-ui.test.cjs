@@ -71,7 +71,7 @@ function fixture({deferInitialState=false,initialVisible=true,queuedAnimationFra
  async function mouseleave(){for(const listener of listeners.get('documentElement:mouseleave')||[])listener({target:document.documentElement});await ready();}
  async function input(id,value){const target=document.getElementById(id);target.value=value;target.selectionStart=value.length;for(const listener of listeners.get('input')||[])await listener({target});await ready();}
  async function change(id,value){const target=document.getElementById(id);target.value=value;for(const listener of listeners.get('change')||[])await listener({target});await ready();}
- return{async cardContextMenu(id,{child=false}={}){const card=new Element();card.dataset.itemId=id;card.closest=selector=>selector==='[data-item-id]'?card:null;const inner=new Element();inner.closest=card.closest;const event={target:child?inner:card,preventDefault(){this.prevented=true;}};for(const listener of listeners.get('contextmenu')||[])await listener(event);await ready();return event;},async cardClick(id,{ctrl=false,shift=false}={}){const card=new Element();card.dataset.itemId=id;card.closest=selector=>selector==='[data-item-id]'?card:null;for(const listener of listeners.get('click')||[])await listener({target:card,ctrlKey:ctrl,metaKey:false,shiftKey:shift,stopPropagation(){}});await ready();},async cardDrag(id,{alt=false}={}){const card=new Element(),cardListeners=new Map(),data=new Map();card.dataset.itemId=id;card.closest=selector=>selector==='[data-item-id]'?card:null;card.addEventListener=(name,fn)=>{if(!cardListeners.has(name))cardListeners.set(name,[]);cardListeners.get(name).push(fn);};card.removeEventListener=(name,fn)=>{const list=cardListeners.get(name);if(list)cardListeners.set(name,list.filter(entry=>entry!==fn));};const dataTransfer={effectAllowed:'none',dropEffect:'none',setData(type,value){data.set(type,String(value));},getData(type){return data.get(type)||'';},get types(){return[...data.keys()];}};for(const listener of listeners.get('dragstart')||[])await listener({target:card,altKey:alt,dataTransfer,preventDefault(){this.prevented=true;}});await ready();return{dataTransfer,async end({dropEffect='none'}={}){dataTransfer.dropEffect=dropEffect;for(const listener of [...(cardListeners.get('dragend')||[])])await listener({target:card,dataTransfer});await ready();}};},grid(columns){document.querySelectorAll=selector=>selector==='.library-grid > .card'?[...document.getElementById('app').innerHTML.matchAll(/<article class="[^"]*"[^>]*data-item-id="([^"]+)"/g)].map((match,index)=>({offsetTop:Math.floor(index/columns)*200,dataset:{itemId:match[1]}})):[];},editor(id){const node=document.getElementById(id);node.tagName='INPUT';node.matches=selector=>selector.includes('input');return node;},ready,key,input,change,click,pointer,wheel,mouseleave,async blur(){for(const listener of listeners.get('window:blur')||[])listener();await ready();},imageLoads,paintCalls,animationFrames,flushAnimationFrames(){for(const fn of animationFrames.splice(0))fn();},releaseInitialState(){releaseInitialState?.();},deferReply(action){let release;const promise=new Promise(resolve=>{release=resolve;});delayedReply={action,promise};return release;},deferImageBroadcast({surface=true}={}){deferredImageBroadcast={surface};},releaseImageBroadcast(){const next=pendingImageBroadcast;pendingImageBroadcast=null;if(next)subscriber?.(next);},failExportOnce(){exportFailures++;},failCleanupOnce(){cleanupFailures++;},failEditOnce(){editFailures++;},state,commands,nodes,image,text1,text2,link,api,get main(){return nodes.get('app').innerHTML;},get overlay(){return nodes.get('overlay-root').innerHTML;},get focused(){return document.activeElement;},get lastClick(){return lastClick;},get overlayWrites(){return overlayWrites;}};
+ return{document,async cardContextMenu(id,{child=false}={}){const card=new Element();card.dataset.itemId=id;card.closest=selector=>selector==='[data-item-id]'?card:null;const inner=new Element();inner.closest=card.closest;const event={target:child?inner:card,preventDefault(){this.prevented=true;}};for(const listener of listeners.get('contextmenu')||[])await listener(event);await ready();return event;},async cardClick(id,{ctrl=false,shift=false}={}){const card=new Element();card.dataset.itemId=id;card.closest=selector=>selector==='[data-item-id]'?card:null;for(const listener of listeners.get('click')||[])await listener({target:card,ctrlKey:ctrl,metaKey:false,shiftKey:shift,stopPropagation(){}});await ready();},async cardDrag(id,{alt=false}={}){const card=new Element(),cardListeners=new Map(),data=new Map();card.dataset.itemId=id;card.closest=selector=>selector==='[data-item-id]'?card:null;card.addEventListener=(name,fn)=>{if(!cardListeners.has(name))cardListeners.set(name,[]);cardListeners.get(name).push(fn);};card.removeEventListener=(name,fn)=>{const list=cardListeners.get(name);if(list)cardListeners.set(name,list.filter(entry=>entry!==fn));};const dataTransfer={effectAllowed:'none',dropEffect:'none',setData(type,value){data.set(type,String(value));},getData(type){return data.get(type)||'';},get types(){return[...data.keys()];}};for(const listener of listeners.get('dragstart')||[])await listener({target:card,altKey:alt,dataTransfer,preventDefault(){this.prevented=true;}});await ready();return{dataTransfer,async end({dropEffect='none'}={}){dataTransfer.dropEffect=dropEffect;for(const listener of [...(cardListeners.get('dragend')||[])])await listener({target:card,dataTransfer});await ready();}};},grid(columns){document.querySelectorAll=selector=>selector==='.library-grid > .card'?[...document.getElementById('app').innerHTML.matchAll(/<article class="[^"]*"[^>]*data-item-id="([^"]+)"/g)].map((match,index)=>({offsetTop:Math.floor(index/columns)*200,dataset:{itemId:match[1]}})):[];},editor(id){const node=document.getElementById(id);node.tagName='INPUT';node.matches=selector=>selector.includes('input');return node;},ready,key,input,change,click,pointer,wheel,mouseleave,async blur(){for(const listener of listeners.get('window:blur')||[])listener();await ready();},imageLoads,paintCalls,animationFrames,flushAnimationFrames(){for(const fn of animationFrames.splice(0))fn();},releaseInitialState(){releaseInitialState?.();},deferReply(action){let release;const promise=new Promise(resolve=>{release=resolve;});delayedReply={action,promise};return release;},deferImageBroadcast({surface=true}={}){deferredImageBroadcast={surface};},releaseImageBroadcast(){const next=pendingImageBroadcast;pendingImageBroadcast=null;if(next)subscriber?.(next);},failExportOnce(){exportFailures++;},failCleanupOnce(){cleanupFailures++;},failEditOnce(){editFailures++;},state,commands,nodes,image,text1,text2,link,api,get main(){return nodes.get('app').innerHTML;},get overlay(){return nodes.get('overlay-root').innerHTML;},get focused(){return document.activeElement;},get lastClick(){return lastClick;},get overlayWrites(){return overlayWrites;}};
 }
 
 function selectedCards(f){return [...f.main.matchAll(/<article class="([^"]*)"[^>]*data-item-id="([^"]+)"/g)].filter(match=>match[1].split(' ').includes('selected')).map(match=>match[2]);}
@@ -1095,6 +1095,62 @@ test('pointer hover over shelf UI holds a peeking shelf and leaving emits peekRe
  await f.pointer('pointermove',10,10,matching('.card'));
  await f.mouseleave();
  assert.deepEqual(f.commands.slice(beforeIdle),[]);
+});
+
+test('activating peek while cursor already rests over a card holds immediately and preserves leave behavior',async()=>{
+ const matching=cls=>({closest:selector=>selector.split(',').some(part=>part.trim()===cls)?{}:null});
+ const emptyBackdrop={closest:()=>null};
+
+ // 1. Fresh reveal where Chromium already reports :hover over a rendered card without any pointermove.
+ const hovered=fixture({withDocumentElement:true,queuedAnimationFrames:true});await hovered.ready();
+ hovered.document.querySelector=selector=>selector.includes('.card:hover')?{}:null;
+ hovered.api.surface({view:'shelves',windowVisible:true,peeking:true});await hovered.ready();
+ assert.deepEqual(hovered.commands.map(entry=>entry.action),['peekHold']);
+ hovered.document.querySelector=()=>null;
+ hovered.flushAnimationFrames();await hovered.ready();
+ await hovered.pointer('pointermove',30,30,emptyBackdrop);
+ await hovered.pointer('pointermove',40,40,matching('.card'));
+ await hovered.mouseleave();
+ assert.deepEqual(hovered.commands.map(entry=>entry.action),['peekHold','peekRelease','peekHold','peekRelease']);
+
+ // 2. Stationary pointer coordinates already on a visible shelf hold on peek, and clear when hidden.
+ const stationary=fixture({withDocumentElement:true});await stationary.ready();
+ let hitTarget=matching('.card');
+ stationary.document.elementFromPoint=x=>x<40?hitTarget:emptyBackdrop;
+ await stationary.pointer('pointermove',12,18,emptyBackdrop);
+ stationary.api.surface({view:'shelves',windowVisible:true,peeking:true});await stationary.ready();
+ assert.deepEqual(stationary.commands.map(entry=>entry.action),['peekHold']);
+ await stationary.pointer('pointermove',45,45,emptyBackdrop);
+ assert.deepEqual(stationary.commands.map(entry=>entry.action),['peekHold','peekRelease']);
+
+ // Hiding the window drops stale pointer coordinates so a later reveal under empty space never holds.
+ const beforeHide=stationary.commands.length;
+ stationary.api.surface({view:'shelves',windowVisible:false,peeking:false});await stationary.ready();
+ hitTarget=matching('.card');
+ stationary.api.surface({view:'shelves',windowVisible:true,peeking:true});await stationary.ready();
+ assert.deepEqual(stationary.commands.slice(beforeHide),[]);
+
+ // 3. Deferred rAF hit-test holds when :hover settles after initial render and stays no-op once peek ends.
+ const deferred=fixture({withDocumentElement:true,queuedAnimationFrames:true});await deferred.ready();
+ let cssHover=false;
+ deferred.document.querySelector=selector=>cssHover&&selector.includes('.card:hover')?{}:null;
+ deferred.api.surface({view:'shelves',windowVisible:true,peeking:true});await deferred.ready();
+ assert.deepEqual(deferred.commands,[]);
+ cssHover=true;
+ deferred.flushAnimationFrames();await deferred.ready();
+ assert.deepEqual(deferred.commands.map(entry=>entry.action),['peekHold']);
+ cssHover=false;
+ await deferred.mouseleave();
+ assert.deepEqual(deferred.commands.map(entry=>entry.action),['peekHold','peekRelease']);
+
+ const endedBeforeFrame=fixture({withDocumentElement:true,queuedAnimationFrames:true});await endedBeforeFrame.ready();
+ let delayedHover=false;
+ endedBeforeFrame.document.querySelector=selector=>delayedHover&&selector.includes('.card:hover')?{}:null;
+ endedBeforeFrame.api.surface({view:'shelves',windowVisible:true,peeking:true});await endedBeforeFrame.ready();
+ endedBeforeFrame.api.surface({view:'shelves',windowVisible:true,peeking:false});await endedBeforeFrame.ready();
+ delayedHover=true;
+ endedBeforeFrame.flushAnimationFrames();await endedBeforeFrame.ready();
+ assert.deepEqual(endedBeforeFrame.commands,[]);
 });
 
 test('pointer interaction and shelf wheel promote an active peek once via cancelPeek',async()=>{

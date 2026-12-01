@@ -243,14 +243,38 @@ async function saveForNativeTransition(){nativeTransitionSaving=true;let saved=f
  if(saved){const next=pendingNativeState;pendingNativeState=null;nativeTransitionBlocked=false;clearBrowsingOverlays();if(next)applyState(next);}
  else{nativeTransitionBlocked=true;render();toast(t('Changes could not be saved. Keep this draft open; use Done or Save to retry.'));if(pendingNativeState?.windowVisible===false){pendingNativeState=null;nativeTransitionBlocked=false;void api.command(ui.view==='library'?'library':ui.view==='settings'?'settings':'show').then(applyState).catch(error=>toast(localizedMessage(error.message)));}}}
 const PEEK_HOVER_TARGET='.card,.shelf-head,.search-hud,.search-summary,.dialog';
-let peekHeld=false;
+const PEEK_HOVER_QUERY=PEEK_HOVER_TARGET.split(',').map(selector=>`${selector}:hover`).join(',');
+let peekHeld=false,hoverPoint=null,peekHoverFrame=0,peekHoverPending=false;
+function canHoldPeek(){return Boolean(state.peeking&&ui.view==='shelves'&&state.windowVisible!==false);}
+function clearPeekHoverFrame(){
+ if(peekHoverFrame&&typeof cancelAnimationFrame==='function')cancelAnimationFrame(peekHoverFrame);
+ peekHoverFrame=0;peekHoverPending=false;
+}
+function hoveredPeekTarget(){
+ if(document.querySelector?.(PEEK_HOVER_QUERY))return true;
+ if(hoverPoint&&typeof document.elementFromPoint==='function')return !!document.elementFromPoint(hoverPoint.x,hoverPoint.y)?.closest?.(PEEK_HOVER_TARGET);
+ return false;
+}
 function setPeekHeld(held){
- if(!state.peeking||ui.view!=='shelves'||state.windowVisible===false)held=false;
+ if(!canHoldPeek())held=false;
  if(peekHeld===held)return;
  peekHeld=held;
  void api?.command?.(held?'peekHold':'peekRelease')?.catch?.(()=>{});
 }
+function reconcilePeekHover(){if(canHoldPeek()&&hoveredPeekTarget())setPeekHeld(true);}
+function schedulePeekHoverReconcile(){
+ reconcilePeekHover();
+ if(peekHeld||peekHoverPending||!canHoldPeek()||typeof requestAnimationFrame!=='function')return;
+ peekHoverPending=true;let settled=false;
+ const frame=requestAnimationFrame(()=>{settled=true;peekHoverPending=false;peekHoverFrame=0;reconcilePeekHover();});
+ if(!settled)peekHoverFrame=frame;
+}
+function trackHoverTarget(event){
+ if(Number.isFinite(event.clientX)&&Number.isFinite(event.clientY)&&ui.view==='shelves'&&state.windowVisible!==false)hoverPoint={x:event.clientX,y:event.clientY};
+ if(canHoldPeek())setPeekHeld(!!event.target?.closest?.(PEEK_HOVER_TARGET));
+}
 function cancelPeekOnInteraction(){
+ clearPeekHoverFrame();
  if(!state.peeking)return;
  peekHeld=false;
  state={...state,peeking:false};
@@ -293,7 +317,7 @@ function applyState(next,{initial=false}={}) {
  const previousView=ui.view,previousKinds=visibleKinds(),firstState=lastVisibility===null;
  if(previousView==='library'&&next.view&&next.view!=='library')librarySelection={focus:ui.focus,anchor:ui.anchor,selected:[...ui.selected]};
  const wasHidden=lastVisibility===false&&next.windowVisible===true; lastVisibility=next.windowVisible ?? lastVisibility; const previousSettings=state.settings;state=next;for(const [property,key]of Object.entries({list:'libraryListMode',inspectorVisible:'libraryInspectorVisible',sidebarVisible:'librarySidebarVisible',sidebarWidth:'librarySidebarWidth',inspectorWidth:'libraryInspectorWidth',listColumns:'libraryListColumns'})){if(next.settings[key]!=null&&(firstState||(property==='listColumns'?JSON.stringify(previousSettings?.[key])!==JSON.stringify(next.settings[key]):previousSettings?.[key]!==next.settings[key])))ui[property]=next.settings[key];} if(['shelves','library','settings'].includes(next.view))ui.view=next.view;
- if(!state.peeking||ui.view!=='shelves'||state.windowVisible===false)peekHeld=false;
+ if(!canHoldPeek()){peekHeld=false;clearPeekHoverFrame();if(ui.view!=='shelves'||state.windowVisible===false)hoverPoint=null;}
  const fresh=wasHidden||previousView!==ui.view||firstState;
   if(wasHidden)document.body?.classList?.remove?.('dragging-out');
  if(ui.view==='shelves'&&next.windowVisible===false)clearShelfSession();
@@ -307,7 +331,7 @@ function applyState(next,{initial=false}={}) {
  if(ui.focus&&!item(ui.focus))ui.focus=null;
  if(imageHistories.size){for(const id of [...imageHistories.keys()]){if(!item(id))imageHistories.delete(id);}}
  if(!ui.focus&&!ui.preview&&lastVisibility!==false)focusFirst();
- render();if(fresh&&ui.view==='library'&&lastVisibility!==false)focusLibraryResults();
+ render();schedulePeekHoverReconcile();if(fresh&&ui.view==='library'&&lastVisibility!==false)focusLibraryResults();
 }
 async function command(action,payload={}) { try { const revision=nativeStateRevision;const next=await api.command(action,payload);if((next?.items||next?.surfaceOnly)&&revision===nativeStateRevision)applyState(next);if(next?.result?.error){toast(localizedMessage(next.result.error));return null;}return next; } catch(error){toast(localizedMessage(error?.message||'The action could not be completed.'));return null;} }
 function trashGeneration(value){return String(value.trashedAt)+':'+(value.trashRevision||'');}
@@ -988,8 +1012,9 @@ else if(target.id==='date-filter'){ui.days=Number(target.value);focusFirst();ren
 else if(target.id==='ink-fill'&&ui.editor){ui.editor.fill=target.checked;if(ui.editor.selected!=null){checkpoint();ui.editor.annotations[ui.editor.selected].fill=target.checked;ui.editor.dirty=true;drawEditor();}}else if(target.id==='text-size'&&ui.editor){ui.editor.fontSize=Number(target.value);if(ui.editor.selected!=null&&ui.editor.annotations[ui.editor.selected].type==='text'){checkpoint();ui.editor.annotations[ui.editor.selected].fontSize=Number(target.value);ui.editor.dirty=true;drawEditor();}}else if(target.id==='ink-width'&&ui.editor){ui.editor.width=Number(target.value);if(ui.editor.selected!=null){checkpoint();ui.editor.annotations[ui.editor.selected].widthPx=Number(target.value);ui.editor.dirty=true;drawEditor();}}
 });
 document.addEventListener('pointerdown',event=>{if(state.peeking&&ui.view==='shelves'&&event.target?.closest?.(PEEK_HOVER_TARGET))cancelPeekOnInteraction();const grip=event.target.closest('[data-list-column]');if(grip&&LIST_COLUMNS[grip.dataset.listColumn]){event.preventDefault();event.stopPropagation?.();const column=grip.dataset.listColumn;pointer={type:'list-resize',column,x:event.clientX,width:ui.listColumns[column]};grip.setPointerCapture?.(event.pointerId);return;}const divider=event.target.closest('[data-library-divider]');if(divider){event.preventDefault();const column=divider.dataset.libraryDivider;pointer={type:'library-resize',column,x:event.clientX,width:ui[column+'Width']};divider.setPointerCapture?.(event.pointerId);return;}if(event.target.id==='markup-canvas'){event.preventDefault();editorPointerDown(event);return;}if(event.target.closest('.image-stage')&&ui.zoom>1&&(!ui.editor||ui.spacePan)){event.preventDefault();pointer={type:'pan',x:event.clientX,y:event.clientY,pan:{...ui.pan}};document.querySelector('.image-stage')?.classList.add('panning');}});
-document.addEventListener('pointermove',event=>{if(state.peeking&&ui.view==='shelves'&&state.windowVisible!==false)setPeekHeld(!!event.target?.closest?.(PEEK_HOVER_TARGET));if(pointer){event.preventDefault();editorPointerMove(event);}});
-document.documentElement?.addEventListener?.('mouseleave',()=>{if(state.peeking)setPeekHeld(false);});
+document.addEventListener('pointerover',trackHoverTarget);
+document.addEventListener('pointermove',event=>{trackHoverTarget(event);if(pointer){event.preventDefault();editorPointerMove(event);}});
+document.documentElement?.addEventListener?.('mouseleave',()=>{hoverPoint=null;if(state.peeking)setPeekHeld(false);});
 document.addEventListener('pointerup',()=>{if(pointer?.type==='list-resize')void setLibraryLayout({listColumns:{...ui.listColumns}});if(pointer?.type==='library-resize'){const column=pointer.column;void setLibraryLayout({[column+'Width']:ui[column+'Width']});}finishPointerGesture();document.querySelector('.image-stage')?.classList.remove('panning');});
 document.addEventListener('pointercancel',()=>{if(pointer?.type==='list-resize'){resizeListColumn(pointer.column,pointer.width);render();}finishPointerGesture();});
 document.addEventListener('wheel',event=>{if(state.peeking&&ui.view==='shelves'&&event.target?.closest?.('.cards,.card,.shelf-head'))cancelPeekOnInteraction();if(!ui.preview||item(ui.preview)?.kind!=='image'||recording(item(ui.preview))||!event.target.closest('.image-stage'))return;event.preventDefault();if(event.shiftKey){ui.pan.x-=event.deltaY;ui.pan.y-=event.deltaX;}else{ui.zoom=Math.min(4,Math.max(1,ui.zoom*(event.deltaY<0?1.13:1/1.13)));if(ui.zoom===1)ui.pan={x:0,y:0};}updateTransform();},{passive:false});
