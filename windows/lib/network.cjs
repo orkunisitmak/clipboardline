@@ -221,16 +221,34 @@ function withoutNonMetadata(html) {
   }
   return kept + html.slice(from);
 }
+// Match macOS LinkIdentity.youtubeID and youtubeVideoID() in renderer.js: an 11-character video ID from watch?v=,
+// youtu.be/<id>, /shorts/<id>, /embed/<id> or /live/<id>. Anything else on YouTube uses the HTML metadata path.
+function youtubeVideoID(url) {
+  const host = url.hostname.toLowerCase(); let id = null;
+  if (host === 'youtu.be') id = url.pathname.split('/')[1];
+  else if (['youtube.com', 'www.youtube.com', 'm.youtube.com', 'music.youtube.com'].includes(host)) id = url.pathname === '/watch' ? url.searchParams.get('v') : /^\/(?:shorts|live|embed)\//.test(url.pathname) ? url.pathname.split('/')[2] : null;
+  return /^[A-Za-z0-9_-]{11}$/.test(id || '') ? id : null;
+}
 async function linkMetadata(input, fetcher = metadataFetch) {
   metadataGuard(new URL(input));
-  const url = new URL(input); const youtube = /^(www\.|m\.|music\.)?youtube\.com$/.test(url.hostname) || url.hostname === 'youtu.be';
-  if (youtube) {
-    // As on macOS, ask oEmbed about the canonical host: a YouTube Music link is the same video.
-    const video = new URL(url.href); if (video.hostname === 'music.youtube.com') video.hostname = 'www.youtube.com';
-    const response = await fetcher('https://www.youtube.com/oembed?url=' + encodeURIComponent(video.href) + '&format=json', {maximum: 64 * 1024});
+  const url = new URL(input); const videoID = youtubeVideoID(url);
+  if (videoID) {
+    // As on macOS, oEmbed is always asked about the canonical watch URL, so no fragment or tracking parameter leaves the device.
+    const response = await fetcher('https://www.youtube.com/oembed?url=' + encodeURIComponent('https://www.youtube.com/watch?v=' + videoID) + '&format=json', {maximum: 64 * 1024});
     const data = JSON.parse(response.bytes.toString('utf8'));
     if(!data||typeof data!=='object'||Array.isArray(data))return{title:url.hostname,author:'',thumbnail:''};
-    return {title: prefix(String(data.title || '').trim(), 500)||url.hostname, author: prefix(String(data.author_name || '').trim(), 200), thumbnail: typeof data.thumbnail_url==='string'?data.thumbnail_url:''};
+    let thumbnail = '';
+    if (typeof data.thumbnail_url === 'string' && data.thumbnail_url.trim()) {
+      try {
+        const image = new URL(data.thumbnail_url);
+        const host = image.hostname.toLowerCase();
+        metadataGuard(image); literalDestination(image);
+        if (host.endsWith('.ytimg.com')) thumbnail = image.href;
+      } catch {}
+    }
+    const title = typeof data.title === 'string' ? prefix(collapse(data.title), 500) : '';
+    const author = typeof data.author_name === 'string' ? prefix(collapse(data.author_name), 200) : '';
+    return {title: title || url.hostname, author, thumbnail};
   }
   const response = await fetcher(url.href); if (!/text\/html|application\/xhtml/i.test(response.type)) return {title: url.hostname};
   const html = withoutNonMetadata(decodeHTML(response.bytes, response.type));
