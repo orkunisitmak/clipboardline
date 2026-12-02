@@ -295,6 +295,11 @@ test('closed preview arrows cross shelves by full item column, clamp without wra
  await f.key('ArrowRight');assert.equal(focusedCard(f),values.image[9].id);assert.equal(f.overlay,'');
 });
 
+test('a shelf filtered to pinned items with none pinned says No matching items like macOS',async()=>{
+ const f=fixture();await f.ready();await f.click('pinned-kind',{kind:'image'});
+ const shelf=f.main.match(/<section class="shelf[^"]*" data-shelf="image"[\s\S]*?<\/section>/)[0];assert.match(shelf,/<div class="empty"><strong>No matching items<\/strong><span>Try another search or filter\.<\/span><\/div>/);
+ assert.doesNotMatch(f.main,/No items yet/);
+});
 test('vertical navigation skips filtered empty and hidden shelves and Space/Enter use the destination',async()=>{
  const f=fixture();await f.ready();await f.click('pinned-kind',{kind:'text'});await f.click('activate-shelf',{kind:'image'});
  await f.key('ArrowDown');assert.equal(activeKind(f),'link');assert.deepEqual(selectedCards(f),[f.link]);
