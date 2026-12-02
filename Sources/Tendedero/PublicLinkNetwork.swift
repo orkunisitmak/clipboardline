@@ -454,9 +454,9 @@ struct PublicLinkHTMLMetadata: Equatable, Sendable {
 /// The page as Unicode scalars, the unit NSRegularExpression quantifiers count. `removingCommentsAndRawText` drops what a
 /// browser does not read as markup: comments, and scripts, styles and textareas whose start tags it reads as
 /// `startTagEnd` does, with the meta tags and every other start tag kept whole. The other scans find the same tags as
-/// `<meta\b([^>]{0,8192})>` (with quoted values read whole), `<title\b[^>]*>(.{0,8192}?)</title\s*>` and `<[^>]*>` with
-/// (?is). Each search for a closing marker resumes from the one found last, so a page of opening tags that are never
-/// closed costs one pass, not one pass per tag.
+/// `<meta\b([^>]{0,8192})>` and `<title(?=[\t\n\f\r />])[^>]*>(.{0,8192}?)</title\s*>` (both with quoted values read
+/// whole) and `<[^>]*>` with (?is). Each search for a closing marker resumes from the one found last, so a page of opening
+/// tags that are never closed costs one pass, not one pass per tag.
 private struct HTMLText {
     let scalars: [Unicode.Scalar]
     init(_ text: String) { scalars = Array(text.unicodeScalars) }
@@ -599,16 +599,21 @@ private struct HTMLText {
         return nil
     }
 
-    /// The text of the first title element whose text is at most 8192 scalars long.
+    /// The text of the first title element whose text is at most 8192 scalars long. As on Windows, only the exact name opens
+    /// one (`<title-widget>` does not), and its start tag ends as `metaTag` ends a meta tag: a `>` inside a quoted value
+    /// belongs to the value, and a tag whose quotes do not close ends at its first `>`.
     func titleText() -> String? {
         var tagClose = Resume(), titleClose = Resume(), index = 0
+        // Quoted scans of tags that fail can overlap, so together they get a fixed number of steps, as in `metaAttributes`.
+        var quotedSteps = 4 * 512 * 1024
         while let open = first(Self.title, from: index) {
             let body = open + Self.title.count
-            if endsWord(at: body), let tag = tagClose.next(from: body, { from in first(Self.greater, from: from).map { $0..<$0 + 1 } }),
-               let close = titleClose.next(from: tag.upperBound, { closing("title", from: $0) }), close.lowerBound - tag.upperBound <= 8192 {
-                return string(tag.upperBound..<close.lowerBound)
-            }
-            index = open + 1
+            guard endsTagName(at: body) else { index = open + 1; continue }
+            guard let tag = quotedTagEnd(from: body, limit: Int.max, steps: &quotedSteps)
+                ?? tagClose.next(from: body, { from in first(Self.greater, from: from).map { $0..<$0 + 1 } })?.lowerBound,
+                let close = titleClose.next(from: tag + 1, { closing("title", from: $0) }) else { return nil }
+            if close.lowerBound - (tag + 1) <= 8192 { return string(tag + 1..<close.lowerBound) }
+            index = tag + 1
         }
         return nil
     }

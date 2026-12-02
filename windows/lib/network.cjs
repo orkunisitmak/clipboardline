@@ -130,11 +130,12 @@ function* tags(html, opening, limit, quoted = false) {
   }
 }
 const metaTag = '<meta\\b', metaLimit = 4096;
-// The first <title> whose </title> follows within 2000 characters. Each title tag reuses the </title> found last
-// while it is still ahead, so a page of title tags that are never closed costs one pass, not one per tag.
+// The first <title> whose </title> follows within 2000 characters. As in withoutNonMetadata, the name ends only at
+// ASCII whitespace, '/' or '>', so <title-widget> is an ordinary element. Each title tag reuses the </title> found
+// last while it is still ahead, so a page of title tags that are never closed costs one pass, not one per tag.
 function titleText(html) {
   const ending = /<\/title>/gi; let end = -1;
-  for (const [, close] of tags(html, '<title(?=[\\s/>])', Infinity, true)) {
+  for (const [, close] of tags(html, '<title(?=[\\t\\n\\f\\r />])', Infinity, true)) {
     if (end <= close) { ending.lastIndex = close + 1; end = ending.exec(html)?.index ?? -1; }
     if (end < 0) return '';
     if (end - close - 1 <= 2000) return html.slice(close + 1, end);

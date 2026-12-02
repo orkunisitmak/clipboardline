@@ -107,17 +107,24 @@ test('a custom element that starts with title is not the page title',async()=>{
  const page=html=>linkMetadata('https://example.com/a',async()=>({bytes:Buffer.from(html),url:'https://example.com/a',type:'text/html'}));
  assert.deepEqual(await page('<title-widget>'+'W'.repeat(600)+'</title-widget><title>Real</title>'),{title:'Real',thumbnail:''});
  assert.deepEqual(await page('<title lang="en">Real</title>'),{title:'Real',thumbnail:''});
+ // As on macOS, only ASCII whitespace, '/' or '>' ends the name.
+ for(const name of ['titlex','title\u00a0x','title\vx'])assert.deepEqual(await page('<'+name+'>Fake</title><title>Real</title>'),{title:'Real',thumbnail:''},name);
+ assert.deepEqual(await page('<title\tlang=en>Tab</title>'),{title:'Tab',thumbnail:''});
+ assert.deepEqual(await page('<title/>Slash</title>'),{title:'Slash',thumbnail:''});
 });
 
 test('a quoted > inside a meta or title attribute does not end the tag',async()=>{
  const page=html=>linkMetadata('https://example.com/a',async()=>({bytes:Buffer.from(html),url:'https://example.com/a',type:'text/html'}));
  assert.deepEqual(await page('<meta content="a > b" property="og:title"><meta content=\'/x.png?a>b\' property=og:image>'),{title:'a > b',thumbnail:'https://example.com/x.png?a%3Eb'});
  assert.deepEqual(await page('<title data-x="a>b">Real</title>'),{title:'Real',thumbnail:''});
+ assert.deepEqual(await page("<title data-x='a>b' lang=en>Real</title>"),{title:'Real',thumbnail:''});
+ // A quote that never closes is text: the tag ends at its first '>'.
+ assert.deepEqual(await page('<title data-x="a>Real</title>'),{title:'Real',thumbnail:''});
 });
 
 test('unclosed tags at the 512 KiB fetch ceiling parse in linear time',async()=>{
  const page=html=>async()=>({bytes:Buffer.from(html),url:'https://example.com/',type:'text/html'}),size=512*1024;
- for(const html of ['<title'.repeat(size/6),'<meta'.repeat(size/5),'<meta "'.repeat(size/7|0)+'>',`<meta '"'"`.repeat(size/10|0)+'>',('<meta '+'a'.repeat(4000)+'>').repeat(size/4007|0),('<title>'+'a'.repeat(2001)).repeat(size/2008|0),'<title>'.repeat((size-8)/7|0)+'</title>']){
+ for(const html of ['<title'.repeat(size/6),'<meta'.repeat(size/5),'<meta "'.repeat(size/7|0)+'>',`<meta '"'"`.repeat(size/10|0)+'>',('<meta '+'a'.repeat(4000)+'>').repeat(size/4007|0),('<title>'+'a'.repeat(2001)).repeat(size/2008|0),'<title>'.repeat((size-8)/7|0)+'</title>','<title "'.repeat(size/8)+'>',`<title '"'"`.repeat(size/11|0)+'>']){
   const started=Date.now();assert.equal((await linkMetadata('https://example.com/',page(html))).title,'example.com');
   assert.ok(Date.now()-started<2000,`parse took ${Date.now()-started} ms`);
  }

@@ -103,9 +103,15 @@
       },
       {
         "id": "link-title-quoted-greater-than",
-        "behavior": "A greater-than sign inside a quoted meta value, such as content=\"Tips > Tricks\", is part of the value, so the link preview shows the full title.",
-        "macos": "PublicLinkHTMLMetadata reads quoted attribute values whole; PublicLinkPolicyTests.testGreaterThanInsideQuotedMetaValueKeepsTheTitle covers it.",
-        "windows": "meta in lib/network.cjs reads quoted attribute values whole; link-metadata-embed.test.cjs covers it."
+        "behavior": "A greater-than sign inside a quoted meta value, such as content=\"Tips > Tricks\", or inside a quoted attribute of the title start tag, such as <title data-x=\"a>b\">, is part of the value, so the link preview shows the full title. A quote that never closes is text, and the tag ends at its first >.",
+        "macos": "PublicLinkHTMLMetadata reads quoted attribute values of meta and title tags whole; PublicLinkPolicyTests.testGreaterThanInsideQuotedMetaValueKeepsTheTitle and testQuotedGreaterThanInATitleStartTagDoesNotEndIt cover it.",
+        "windows": "meta and titleText in lib/network.cjs read quoted attribute values whole; link-metadata-embed.test.cjs covers it."
+      },
+      {
+        "id": "link-title-exact-tag",
+        "behavior": "A link preview's page title comes only from a title element: the name must end at ASCII whitespace, / or >, so a custom element such as <title-widget> or a tag like <titlex> is not the title.",
+        "macos": "HTMLText.titleText in PublicLinkNetwork.swift ends the name with endsTagName; PublicLinkPolicyTests.testTitleIsReadOnlyFromTheExactTitleTagLikeWindows covers it.",
+        "windows": "titleText in lib/network.cjs matches <title(?=[\\t\\n\\f\\r />]); link-metadata-embed.test.cjs 'a custom element that starts with title is not the page title' covers it."
       },
       {
         "id": "link-preview-unclosed-blocks",

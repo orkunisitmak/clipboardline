@@ -304,7 +304,8 @@ import XCTest
         let url = URL(string: "https://public.example.org/page")!
         func filled(_ unit: String) -> String { String(repeating: unit, count: 512 * 1024 / unit.utf8.count) }
         let pages = ["<title", "<title>", "<!--", "<script>", "<style>", "<textarea>", "<script-x>", "<style x", "<meta ", "<meta \"", "<meta '\"'\"",
-            "<", "&amp;"].map(filled)
+            "<", "&amp;", "<title \"", "<title-x>"].map(filled)
+            + ["<title \"", "<title '\"'\""].map { String(repeating: $0, count: 511 * 1024 / $0.utf8.count) + ">" }
             + [String(repeating: "<meta " + String(repeating: "a", count: 4000) + ">", count: 128)]
         for page in pages {
             let start = Date()
@@ -324,6 +325,28 @@ import XCTest
         XCTAssertEqual(try parsed("<script><title>Hidden</title></script ><!-- <title>Gone</title> --><title>Shown</title>").title, "Shown")
         XCTAssertEqual(try parsed("<title>Ti<b>t</b>le</title><script>").title, "Title")
         XCTAssertEqual(try parsed("<meta x" + String(repeating: "b", count: 3000) + " property='og:title' content='A &amp; B'>").title, "A & B")
+    }
+
+    func testTitleIsReadOnlyFromTheExactTitleTagLikeWindows() throws {
+        let url = URL(string: "https://public.example.org/page")!
+        func title(_ html: String) throws -> String? { try PublicLinkHTMLMetadata(data: Data(html.utf8), url: url).title }
+        XCTAssertEqual(try title("<title-widget>" + String(repeating: "W", count: 600) + "</title-widget><title>Real</title>"), "Real")
+        // As on Windows, only ASCII whitespace, `/` or `>` ends the name.
+        for name in ["titlex", "title\u{A0}x", "title\u{B}x"] {
+            XCTAssertEqual(try title("<\(name)>Fake</title><title>Real</title>"), "Real", name)
+        }
+        XCTAssertEqual(try title("<title\tlang=en>Tab</title>"), "Tab")
+        XCTAssertEqual(try title("<title/>Slash</title>"), "Slash")
+        XCTAssertEqual(try title("<TITLE lang=\"tr\">Büyük</TITLE>"), "Büyük")
+    }
+
+    func testQuotedGreaterThanInATitleStartTagDoesNotEndIt() throws {
+        let url = URL(string: "https://public.example.org/page")!
+        func title(_ html: String) throws -> String? { try PublicLinkHTMLMetadata(data: Data(html.utf8), url: url).title }
+        XCTAssertEqual(try title("<title data-x=\"a>b\">Real</title>"), "Real")
+        XCTAssertEqual(try title("<title data-x='a>b' lang=en>Real</title>"), "Real")
+        // A quote that never closes is text: the tag ends at its first `>`, as on Windows.
+        XCTAssertEqual(try title("<title data-x=\"a>Real</title>"), "Real")
     }
 
     func testGreaterThanInsideQuotedMetaValueKeepsTheTitle() throws {
