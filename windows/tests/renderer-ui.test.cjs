@@ -566,6 +566,13 @@ test('a mark dragged back to where it started takes no undo step like macOS',asy
  await f.pointer('pointerdown',120,80);await f.pointer('pointermove',160,90);await f.pointer('pointermove',120,80);await f.pointer('pointerup',120,80);assert.deepEqual(markupHistory(f),{undo:true,redo:true},'Move');
  await f.key('KeyZ',{ctrl:true,shift:true});await f.key('Escape');assert.deepEqual(f.state.items.find(value=>value.id===f.image).annotations.map(value=>value.type),['text','rectangle']);
 });
+test('Undo waits while a mark is being dragged, so the drag stays one undo step',async()=>{
+ const f=fixture({imageDocument:true});await f.ready();await f.key('KeyM');
+ await f.key('KeyR');await f.pointer('pointerdown',60,40);await f.pointer('pointermove',200,100);await f.pointer('pointerup',200,100);
+ await f.key('KeyV');await f.pointer('pointerdown',60,40);await f.pointer('pointerup',60,40);
+ await f.pointer('pointerdown',60,40);await f.pointer('pointermove',90,60);await f.key('KeyZ',{ctrl:true});await f.pointer('pointermove',100,70);await f.pointer('pointerup',100,70);
+ await f.key('KeyZ',{ctrl:true});await f.key('Escape');assert.deepEqual(f.state.items.find(value=>value.id===f.image).annotations.map(value=>[value.x,value.y]),[[60,40]]);
+});
 test('remapped Actions works in native search but disabled Actions leaves editor typing alone',async()=>{
  const f=fixture();await f.ready();f.api.emit({settings:{...f.state.settings,localShortcuts:{actions:'Ctrl+J'}}});await f.ready();
  await f.key('KeyS',{shift:true});const editor=f.nodes.get('search-input');editor.matches=selector=>selector.includes('input');
