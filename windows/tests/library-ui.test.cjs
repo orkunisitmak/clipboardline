@@ -451,6 +451,12 @@ test('default text drag preserves combined text insertion while Alt drag request
  await f.key('ArrowDown');drag=await f.drag(f.link);assert.equal(drag.prevented,undefined);assert.equal(drag.data.get('text/plain'),'https://example.com/reference');await f.drag(f.link,{alt:true});assert.deepEqual(f.commands.at(-1).payload.ids,[f.link]);
 });
 
+test('Up on the first Library row and Down on the last keep a Select All selection like macOS',async()=>{
+ const f=fixture();await f.ready();await recent(f);const all=cards(f),selected=()=>[...f.main.matchAll(/<article class="[^"]*\bselected\b[^"]*"[^>]*data-item-id="([^"]+)"/g)].map(match=>match[1]);
+ assert.ok(all.length>1);assert.equal(focusedCard(f),all[0]);await f.key('KeyA',{ctrl:true});assert.deepEqual(selected(),all);
+ await f.key('ArrowUp');assert.equal(focusedCard(f),all[0]);assert.deepEqual(selected(),all);
+ await f.key('ArrowRight',{ctrl:true});await f.key('KeyA',{ctrl:true});await f.key('ArrowDown');assert.equal(focusedCard(f),all.at(-1));assert.deepEqual(selected(),all);
+});
 test('after editing text column one, Up previews image column one and explicit First moves to the first image',async()=>{
  const f=fixture();await f.ready();const newer='00000000-0000-4000-8000-000000000005';f.state.items.push({...structuredClone(f.state.items[0]),id:newer,createdAt:2000,name:'New first image',mediaUrl:'appmedia://media/'+newer,originalMediaUrl:'appmedia://media/'+newer+'/original'});f.api.emit({items:f.state.items});await f.ready();await f.api.command('hide');await f.api.command('show');await f.ready();await f.key('ArrowDown');await f.key('ArrowRight');await f.key('Space');await f.key('KeyE');await f.input('text-editor','Edited second column text');await f.key('Enter',{ctrl:true});await f.key('ArrowUp');assert.match(f.overlay,/aria-label="Synthetic image"/);assert.match(f.main,new RegExp('card kind-image focused selected[^>]*data-item-id="'+f.image+'"'));await f.key('ArrowLeft',{ctrl:true});assert.match(f.overlay,/aria-label="New first image"/);assert.match(f.main,new RegExp('card kind-image focused selected[^>]*data-item-id="'+newer+'"'));
 });
