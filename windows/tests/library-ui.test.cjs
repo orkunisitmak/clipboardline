@@ -395,6 +395,12 @@ test('Reset crop preserves annotations and Clear annotations preserves crop',asy
  image.crop={x:10,y:10,width:500,height:150};f.api.emit({items:f.state.items});await f.ready();await f.key('KeyM');await f.click('clear-annotations');await f.click('save-image');assert.deepEqual(image.crop,{x:10,y:10,width:500,height:150});assert.deepEqual(image.annotations,[]);
 });
 
+test('a Library preview whose item stops matching the search shows an em dash position like macOS',async()=>{
+ const f=fixture();await f.ready();await recent(f);await f.input('search-input','Text one');assert.deepEqual(cards(f),[f.text1]);
+ await f.key('Space');assert.match(f.overlay,/<span class="position" role="status">1 \/ 1<\/span>/);
+ await f.key('KeyE');await f.input('text-editor','Changed');await f.key('Enter',{ctrl:true});
+ assert.deepEqual(cards(f),[]);assert.match(f.overlay,/<span class="position" role="status">— \/ 0<\/span>/);
+});
 test('image crop undo and redo remain available after Done returns to browsing preview',async()=>{
  const f=fixture();await f.ready();await f.key('Space');await f.key('KeyC');await f.pointer('pointerdown',60,30);await f.pointer('pointermove',500,150);await f.pointer('pointerup',500,150);await f.key('Enter');assert.deepEqual(f.state.items[0].crop,{x:60,y:30,width:440,height:120});assert.doesNotMatch(f.overlay,/markup-canvas/);
  await f.key('KeyZ',{ctrl:true});assert.equal(f.state.items[0].crop,null);assert.doesNotMatch(f.overlay,/markup-canvas/);
