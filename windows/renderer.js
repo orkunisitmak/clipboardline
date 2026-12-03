@@ -713,7 +713,8 @@ case 'first':await move(-1,{boundary:true});break;case 'last':await move(1,{boun
 case 'extendPrevious':case 'extendNext':case 'extendUp':case 'extendDown':await move(['extendPrevious','extendUp'].includes(action)?-1:1,{extend:true,vertical:['extendUp','extendDown'].includes(action)});break;
 case 'previousPage':await move(-1,{page:true});break;case 'nextPage':await move(1,{page:true});break;
 case 'pin':if(ids.length){await command('pin',{ids});if(ui.view==='library'){reconcileLibraryFocus();render();focusLibraryResults();}}break;
-case 'pinnedOnly':if(ui.view==='library'){if(!await flushPreview())break;if(ui.scope==='pinned'){ui.scope='saved';ui.favoritesOnly=false;}else ui.favoritesOnly=!ui.favoritesOnly;reconcileLibraryFocus();}else{if(!await flushPreview())break;ui.pinned[ui.active]=!ui.pinned[ui.active];if(ui.preview){const values=rowItems(ui.active);ui.preview=values[0]?.id||null;}focusFirst();}render();break;
+case 'pinnedOnly':if(ui.view==='library'){if(!await flushPreview())break;if(ui.scope==='pinned'){ui.scope='saved';ui.favoritesOnly=false;}else ui.favoritesOnly=!ui.favoritesOnly;reconcileLibraryFocus();}else{if(!await flushPreview())break;ui.pinned[ui.active]=!ui.pinned[ui.active];// Like macOS setActiveFavorites, F filters the active shelf, keeps it active and keeps a preview item that stays visible.
+const values=rowItems(ui.active),next=values.find(value=>value.id===ui.preview)||values[0];if(ui.preview)ui.preview=next?.id||null;ui.pages[ui.active]=0;if(next)select(next);else{ui.selected.clear();ui.focus=ui.anchor=null;}}render();break;
 case 'folder':startFolder(ids);break;case 'name':startName(ids);break;case 'tag':startTags(ids);break;
 case 'remove':if(ui.view==='library')await trashLibrarySelection(ids);else await takeDown(ids);break;case 'undo':await undoTakeDown();break;
 case 'undoTrash':await undoLibraryTrash();break;

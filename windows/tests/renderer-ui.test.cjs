@@ -926,6 +926,16 @@ test('export and shortcut-conflict notices follow the selected language',async()
  }finally{fs.rmSync(directory,{recursive:true,force:true});}
 });
 
+test('F in a shelf preview keeps the current item when it stays visible like macOS',async()=>{
+ const f=fixture();await f.ready();f.state.items[1].pinned=true;f.state.items[2].pinned=true;f.api.emit({items:f.state.items});await f.ready();
+ await f.key('ArrowDown');await f.key('ArrowRight');assert.equal(focusedCard(f),f.text2);await f.key('Space');assert.match(f.overlay,/<span class="position" role="status">2 \/ 2<\/span>/);
+ await f.key('KeyF');assert.match(f.overlay,/<span class="position" role="status">2 \/ 2<\/span>/);assert.equal(focusedCard(f),f.text2);
+});
+test('F on a shelf with no pinned items keeps that shelf active so a second F turns the filter off like macOS',async()=>{
+ const f=fixture();await f.ready();assert.equal(activeKind(f),'image');
+ await f.key('KeyF');assert.equal(activeKind(f),'image');assert.match(f.main,/data-action="pinned-kind" data-kind="image" aria-pressed="true"/);
+ await f.key('KeyF');assert.equal(activeKind(f),'image');assert.match(f.main,/data-action="pinned-kind" data-kind="image" aria-pressed="false"/);assert.deepEqual(selectedCards(f),[f.image]);
+});
 test('after unpinning the focused card in pinned-only mode, the next arrow selects the first remaining card like macOS',async()=>{
  const f=fixture();await f.ready();const values=navigationItems(f,{image:4,text:0,link:0}).image.map(value=>({...value,pinned:true}));f.api.emit({items:values});await f.ready();
  await f.key('KeyF');assert.equal(focusedCard(f),values[0].id);
