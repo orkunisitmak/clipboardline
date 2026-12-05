@@ -92,6 +92,17 @@ test('A plain shelf text or link drag says to start the drag again with Alt for 
  f.api.emit({view:'library'});await f.ready();f.clearToast();await f.drag(f.ids[1]);assert.equal(toast(),'');
 });
 
+test('The Alt Desktop hint shows at most three times per session, Alt and image drags do not use it up, and a new session shows it again',async()=>{
+ const hint='To drop on the Desktop or a folder as a file, start the drag again while holding Alt';
+ const f=renderer();await f.ready();f.api.emit({view:'shelves'});await f.ready();
+ f.clearToast();await f.drag(f.ids[1],{alt:true});await f.dispatch('dragend');assert.equal(f.toastText(),'');
+ f.clearToast();await f.drag(f.ids[0]);await f.dispatch('dragend');assert.equal(f.toastText(),'');
+ for(const id of [f.ids[1],f.ids[2],f.ids[1]]){await f.dispatch('dragend');f.clearToast();await f.drag(id);assert.equal(f.toastText(),hint);}
+ for(const id of [f.ids[2],f.ids[1]]){await f.dispatch('dragend');f.clearToast();const drag=await f.drag(id);assert.equal(drag.prevented,undefined);assert.ok(drag.values.has('text/plain'));assert.equal(f.toastText(),'');}
+ const next=renderer();await next.ready();next.api.emit({view:'shelves'});await next.ready();next.clearToast();
+ await next.drag(next.ids[1]);assert.equal(next.toastText(),hint);
+});
+
 test('A plain shelf drag shows the Turkish Desktop hint when the language is Turkish',async()=>{
  const f=renderer();await f.ready();
  f.api.emit({view:'shelves',settings:{...f.state.settings,language:'tr'}});await f.ready();f.clearToast();

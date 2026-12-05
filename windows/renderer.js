@@ -37,6 +37,9 @@ let inspectorTimer=null,inspectorSaving=null;
 let textPreviewDraft=null,textPreviewTimer=null,textPreviewSaving=null;
 let libraryImageSearch={key:'',ids:new Set(),scores:new Map(),available:false,indexing:false},imageSearchTimer=null,imageSearchGeneration=0;
 let toastTimer, pointer=null, annotationSequence=0, lastVisibility=null;
+// The Alt drag hint repeats at most three times per session; nothing is stored.
+const ALT_DRAG_HINT_LIMIT=3;
+let altDragHintsShown=0;
 let pendingNativeState=null,nativeTransitionSaving=false,nativeTransitionBlocked=false;
 let nativeStateRevision=0;
 let librarySelection=null;
@@ -1025,7 +1028,7 @@ document.addEventListener('dragstart',event=>{
    document.body?.classList?.add?.('dragging-out');
    void command('dragStartOverlay');
   }
-  if(text)toast(t('To drop on the Desktop or a folder as a file, start the drag again while holding Alt'));
+  if(text&&altDragHintsShown<ALT_DRAG_HINT_LIMIT){altDragHintsShown+=1;toast(t('To drop on the Desktop or a folder as a file, start the drag again while holding Alt'));}
  }
 });
 document.addEventListener('dragover',event=>{const folder=libraryDropFolder(event);if(!folder){clearFolderDropTarget();return;}event.preventDefault();event.dataTransfer.dropEffect='copy';if(folderDropTarget!==folder.row){clearFolderDropTarget();folderDropTarget=folder.row;folderDropTarget.classList.add('folder-drop-target');}});
