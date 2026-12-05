@@ -221,6 +221,12 @@ test('Library Trash has no Pin button on a trashed card and Ctrl+Shift+T does no
  const before=f.commands.length;await f.click('card-pin',{id:f.text1});await f.key('KeyT',{ctrl:true,shift:true});
  assert.deepEqual(f.commands.slice(before).filter(c=>c.action==='pin'),[]);assert.doesNotMatch(f.overlay||'',/<input/);
 });
+test('an item lists its tags in folded-name order on cards, list rows and the inspector like macOS',async()=>{
+ const f=fixture();await f.ready();f.state.items[1].tags=['zeta','Alpha','beta'];f.api.emit({items:f.state.items});await f.ready();await savedLibrary(f);assert.equal(focusedCard(f),f.text1);
+ assert.deepEqual([...f.main.match(/<span class="card-tags">([\s\S]*?)<\/span><\/span>/)[1].matchAll(/<span class="tag">([^<]*)/g)].map(match=>match[1]),['Alpha','beta']);
+ assert.deepEqual([...f.main.match(/<aside class="inspector"[\s\S]*?<\/aside>/)[0].matchAll(/<span>#([^<]*)<\/span>/g)].map(match=>match[1]),['Alpha','beta','zeta']);
+ await f.click('view-mode');assert.match(f.main,/<span class="list-tags">Alpha, beta, zeta<\/span>/);
+});
 test('the inspector Add to folder button does not open the folder picker for a trashed item',async()=>{
  const f=fixture();await f.ready();f.state.folders=[{id:'20000000-0000-4000-8000-000000000001',name:'Client work'}];f.state.items[0].trashedAt=1000;f.api.emit({items:f.state.items,folders:f.state.folders});await f.ready();await f.key('KeyL');await f.click('scope',{scope:'trash'});
  await f.key('KeyA',{ctrl:true});const before=f.commands.length;
