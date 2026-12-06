@@ -28,6 +28,7 @@ const native = require('./lib/native.cjs');
 const {PasteTargetTracker}=require('./lib/paste-target.cjs');
 const {DragFiles}=require('./lib/drag-files.cjs');
 const {thumbnailFetch,linkMetadata} = require('./lib/network.cjs');
+const {imageDimensions,withinPixelLimit} = require('./lib/image-dimensions.cjs');
 const {Updates,AutomaticUpdateScheduler} = require('./lib/updates.cjs');
 const {GlobalShortcuts}=require('./lib/global-shortcuts.cjs');
 const {ImageSearch,modelPaths}=require('./lib/image-search.cjs');
@@ -38,6 +39,7 @@ const {MotionBridge}=require('./lib/shelf-motion.cjs');
 const {PeekController,PEEK_DURATION_MS}=require('./lib/peek-controller.cjs');
 const {shouldStartHidden,shouldShowOnSecondInstance,applyLoginItemSetting,migrateLoginItemSetting}=require('./lib/login-launch.cjs');
 const {watchedFolders,shelfRevealPatch}=require('./lib/watch-folders.cjs');
+const {screenshotFolderQueryCommand}=require('./lib/windows-environment.cjs');
 const BUILD_NUMBER=Number(require('./package.json').clipboardLineBuild)||63;
 const testMode = process.argv.includes('--test-mode');
 const testFolder = process.argv.find(value=>value.startsWith('--test-data='))?.slice('--test-data='.length);
@@ -224,7 +226,7 @@ async function enrich(id,{refresh=false}={}) {
     const metadata=await linkMetadata(url);
     if(!current()||!store.data.items.includes(item)||item.trashedAt||item.url!==url)return;
     let thumbnail=null;
-    if(metadata.thumbnail){try{const response=await thumbnailFetch(metadata.thumbnail);const image=nativeImage.createFromBuffer(response.bytes);if(!image.isEmpty()){const size=image.getSize();if(size.width*size.height<=16_000_000)thumbnail=image.resize({width:Math.min(size.width,640)}).toPNG();}}catch{}}
+    if(metadata.thumbnail){try{const response=await thumbnailFetch(metadata.thumbnail);if(withinPixelLimit(response.bytes,16_000_000)){const image=nativeImage.createFromBuffer(response.bytes);if(!image.isEmpty()){const size=image.getSize();if(size.width*size.height<=16_000_000)thumbnail=image.resize({width:Math.min(size.width,640)}).toPNG();}}}catch{}}
     if(!current()||!store.data.items.includes(item)||item.trashedAt||item.url!==url)return;
     if(store.setLinkMetadata(item,url,{title:metadata.title,author:metadata.author,thumbnail}))broadcast();
   }catch(error){if(refresh&&current())throw new Error('Link preview could not be refreshed: '+error.message);}
@@ -285,7 +287,10 @@ async function importFile(file) {
   }
   if(stat.size>64*1024*1024)throw new Error('File exceeds import limit');
   if(['.txt','.md'].includes(extension)) {if(stat.size>1024*1024)throw new Error('Text file exceeds import limit');const value=decodeTextFile(fs.readFileSync(file));return store.insert(plainURL(value)?'link':'text',value);}
-  const image=nativeImage.createFromPath(file);if(image.isEmpty())throw new Error('Unsupported image file');const item=store.insert('image',image.toPNG());queueOCR(item.id);refreshImageSearch();return item;
+  const rawBytes=fs.readFileSync(file);
+  if(rawBytes.length>64*1024*1024)throw new Error('File exceeds import limit');
+  const dims=imageDimensions(rawBytes);if(!dims)throw new Error('Unsupported image file');if(dims.width*dims.height>80_000_000)throw new Error('File exceeds import limit');
+  const image=nativeImage.createFromBuffer(rawBytes);if(image.isEmpty())throw new Error('Unsupported image file');const size=image.getSize();if(!size.width||!size.height||size.width*size.height>80_000_000)throw new Error('File exceeds import limit');const item=store.insert('image',image.toPNG(),{fullSize:true});queueOCR(item.id);refreshImageSearch();return item;
 }
 async function capture() {
   const wasVisible=window.isVisible();peek.cancel();pendingPeekGeneration=0;pendingPeekEvent=null;visibilityGeneration++;desiredVisible=false;shelfMotion.cancel();if(wasVisible)window.hide();viewEvent=null;broadcast({surfaceOnly:true});await shelfMotion.request('reset');
@@ -295,7 +300,7 @@ async function capture() {
     const display=screen.getDisplayNearestPoint(screen.getCursorScreenPoint());
     const sources=await desktopCapturer.getSources({types:['screen'],thumbnailSize:{width:Math.round(display.size.width*display.scaleFactor),height:Math.round(display.size.height*display.scaleFactor)}});
     const source=sources.find(s=>s.display_id===String(display.id))||sources[0];if(!source||source.thumbnail.isEmpty())throw new Error('Screen capture is unavailable');
-    const item=store.insert('image',source.thumbnail.toPNG());queueOCR(item.id);refreshImageSearch();await show('shelves',{selectId:item.id,kind:'image',preview:true,crop:true});return{id:item.id};
+    const item=store.insert('image',source.thumbnail.toPNG(),{fullSize:true});queueOCR(item.id);refreshImageSearch();await show('shelves',{selectId:item.id,kind:'image',preview:true,crop:true});return{id:item.id};
   }catch(error){if(wasVisible)await show(view);throw error;}
 }
 async function ocr(id,quiet=false){if(ocrJobs.has(id))return ocrJobs.get(id);const promise=recognize(id,quiet);ocrJobs.set(id,promise);try{return await promise;}finally{ocrJobs.delete(id);}}
@@ -330,9 +335,8 @@ let systemScreenshots=null,resolvingScreenshots=false,screenshotRetry=null;
 function resolveSystemScreenshotFolder() {
   if(resolvingScreenshots)return;resolvingScreenshots=true;clearTimeout(screenshotRetry);
   const ready=folder=>{try{if(folder&&path.isAbsolute(folder)){fs.mkdirSync(folder,{recursive:true});if(fs.statSync(folder).isDirectory())return folder;}}catch{}return null;};
-  const powershell=path.join(process.env.SystemRoot||'C:\\Windows','System32','WindowsPowerShell','v1.0','powershell.exe');
-  const query="$v=(Get-ItemProperty -LiteralPath 'HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\User Shell Folders' -ErrorAction SilentlyContinue).'{B7BEDE81-DF94-4682-A7D8-57A52620B86F}';if($v){[Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes($v))}";
-  require('node:child_process').execFile(powershell,['-NoProfile','-NonInteractive','-Command',query],{windowsHide:true,timeout:10000},(error,stdout)=>{
+  const {executable:powershell,args,options}=screenshotFolderQueryCommand();
+  require('node:child_process').execFile(powershell,args,options,(error,stdout)=>{
     resolvingScreenshots=false;
     const relocated=error?'':Buffer.from(String(stdout).trim(),'base64').toString('utf8');
     const folder=ready(relocated)||ready(path.join(app.getPath('pictures'),'Screenshots'));
@@ -393,7 +397,7 @@ async function command(action,payload={}) {
   message='';let result;
   if(action==='beginShortcutRecording')startShortcutRecording(payload.token);
   else if(action==='endShortcutRecording'){if(typeof payload.token==='string')finishShortcutRecording(payload.token);}
-  else if(modelActions.has(action)){if(action==='saveImage'){if(typeof payload.dataUrl!=='string'||payload.dataUrl.length>90_000_000)throw new Error('Invalid edited image');const decoded=nativeImage.createFromDataURL(payload.dataUrl);if(decoded.isEmpty()||decoded.getSize().width*decoded.getSize().height>80_000_000)throw new Error('Invalid edited image');}result=store.modify(action,payload);if(action==='saveImage')queueOCR(payload.id);if(['saveImage','remove','delete','emptyTrash','trash','trashUndoably','undoTrash','restore','undo','cleanup','clearUnsavedHistory'].includes(action))refreshImageSearch();if(action==='remove'||action==='trash'||action==='trashUndoably'||action==='delete'||action==='emptyTrash'||action==='clearUnsavedHistory')viewEvent={removedIds:['clearUnsavedHistory','emptyTrash','trash','trashUndoably'].includes(action)||action==='delete'&&Array.isArray(result?.ids)?result.ids:payload.ids||[payload.id],serial:crypto.randomUUID()};}
+  else if(modelActions.has(action)){if(action==='saveImage'){if(typeof payload.dataUrl!=='string'||payload.dataUrl.length>90_000_000||!/^data:image\/png;base64,/i.test(payload.dataUrl))throw new Error('Invalid edited image');const comma=payload.dataUrl.indexOf(',');if(!withinPixelLimit(Buffer.from(payload.dataUrl.slice(comma+1,comma+1+65536),'base64'),80_000_000))throw new Error('Invalid edited image');const decoded=nativeImage.createFromDataURL(payload.dataUrl);if(decoded.isEmpty()||decoded.getSize().width*decoded.getSize().height>80_000_000)throw new Error('Invalid edited image');}result=store.modify(action,payload);if(action==='saveImage')queueOCR(payload.id);if(['saveImage','remove','delete','emptyTrash','trash','trashUndoably','undoTrash','restore','undo','cleanup','clearUnsavedHistory'].includes(action))refreshImageSearch();if(action==='remove'||action==='trash'||action==='trashUndoably'||action==='delete'||action==='emptyTrash'||action==='clearUnsavedHistory')viewEvent={removedIds:['clearUnsavedHistory','emptyTrash','trash','trashUndoably'].includes(action)||action==='delete'&&Array.isArray(result?.ids)?result.ids:payload.ids||[payload.id],serial:crypto.randomUUID()};}
   else if(action==='show'||action==='search')await show('shelves',action==='search'?{search:true}:null);
   else if(action==='hide'){if(pastePromise){pasteGeneration++;cancelNativePaste();}await hide();}
   else if(action==='library'||action==='settings')await show(action);

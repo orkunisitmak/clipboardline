@@ -77,7 +77,23 @@ import XCTest
             source.copy([[.string: Data(row.value.utf8), .html: Data("<a href=\"https://example.com/pay\">\(row.value)</a>".utf8)]])
             watcher.check()
             XCTAssertTrue(texts.isEmpty, row.name); XCTAssertTrue(links.isEmpty, row.name)
+            source.copy([[.string: Data(row.value.utf8), .URL: Data("https://example.com/pay".utf8)]])
+            watcher.check()
+            XCTAssertTrue(texts.isEmpty, "\(row.name) with URL"); XCTAssertTrue(links.isEmpty, "\(row.name) with URL")
+            source.copy([[.html: Data("<a href=\"https://example.com/pay\">\(row.value)</a>".utf8)]])
+            watcher.check()
+            XCTAssertTrue(texts.isEmpty, "\(row.name) HTML-only"); XCTAssertTrue(links.isEmpty, "\(row.name) HTML-only")
+            source.copy([[.URL: Data(row.value.utf8)]])
+            watcher.check()
+            XCTAssertTrue(texts.isEmpty, "\(row.name) URL-only"); XCTAssertTrue(links.isEmpty, "\(row.name) URL-only")
         }
+        // Newlines and NBSP inside an HTML-only payment anchor stay excluded, and whitespace-only .string + non-web .URL is ignored.
+        source.copy([[.html: Data("<a href=\"https://example.com/pay\">4111\u{00A0}1111\n1111 1111</a>".utf8)]])
+        watcher.check()
+        XCTAssertTrue(texts.isEmpty); XCTAssertTrue(links.isEmpty)
+        source.copy([[.string: Data("   \n\t ".utf8), .URL: Data("file:///private/report.pdf".utf8)]])
+        watcher.check()
+        XCTAssertTrue(texts.isEmpty); XCTAssertTrue(links.isEmpty)
     }
     func testSharedLinkedRepresentationRowsSaveTheSingleLinkOrKeepTheExactText() throws {
         let source = AdmissionClipboard(); var texts = [String](), links = [URL](), linksOn = true

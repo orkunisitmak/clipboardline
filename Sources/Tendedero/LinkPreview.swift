@@ -48,7 +48,7 @@ enum LinkThumbnail {
     private var copiedUntil = Date.distantPast
     var onKey: ((NSEvent) -> Bool)?
     var onClose: (() -> Void)?
-    var onOpen: (URL) -> Void = { NSWorkspace.shared.open($0) }
+    var onOpen: (URL) -> Void = { ExternalOpen.openWebURL($0) }
     private(set) var hasThumbnail = false
     init(record: LibraryRecord, keyboardBindings: KeyboardBindings? = nil, window existing: ActionPreviewPanel? = nil) {
         self.record = record
@@ -133,6 +133,6 @@ enum LinkThumbnail {
     }
     func show() { window.makeKeyAndOrderFront(nil) }
     func windowWillClose(_ notification: Notification) { onClose?() }
-    func openCurrent() { if let url = record.linkURL, ["https", "http"].contains(url.scheme?.lowercased() ?? "") { onOpen(url) } }
+    func openCurrent() { if let url = record.linkURL, let safe = ExternalOpen.allowedWebURL(url) { onOpen(safe) } }
     @objc private func openLink() { openCurrent() }
 }

@@ -1046,7 +1046,7 @@ final class Line: ObservableObject {
     func open(_ id: UUID) {
         guard onFlushPreview() else { return }
         guard let item = items.first(where: { $0.id == id }) else { return }
-        NSWorkspace.shared.open(item.url)
+        ExternalOpen.openMediaFile(item.url)
     }
 
     /// Moves the file to the Trash and takes the photo off the line. When a
@@ -1234,9 +1234,15 @@ func makeThumbnail(_ url: URL, maxPixels: Int = Int(320 * Layout.size.scale)) ->
     return NSImage(cgImage: cg, size: NSSize(width: cg.width, height: cg.height))
 }
 
-func decodeThumbnail(_ url: URL, maxPixels: Int) -> CGImage? {
+func decodeThumbnail(_ url: URL, maxPixels: Int, maxSourcePixels: Int64 = Int64(ImageMarkupRenderer.maximumPixelCount)) -> CGImage? {
     if isRecordingFile(url) { return firstFrame(url, maxPixels: maxPixels) }
-    guard let source = CGImageSourceCreateWithURL(url as CFURL, nil) else { return nil }
+    guard let source = CGImageSourceCreateWithURL(url as CFURL, [kCGImageSourceShouldCache: false] as CFDictionary) else { return nil }
+    guard let properties = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any],
+          let width = (properties[kCGImagePropertyPixelWidth] as? NSNumber)?.intValue,
+          let height = (properties[kCGImagePropertyPixelHeight] as? NSNumber)?.intValue,
+          width > 0, height > 0 else { return nil }
+    let (pixels, overflow) = Int64(width).multipliedReportingOverflow(by: Int64(height))
+    guard !overflow, pixels <= maxSourcePixels else { return nil }
     let options: [CFString: Any] = [
         kCGImageSourceCreateThumbnailFromImageAlways: true,
         kCGImageSourceCreateThumbnailWithTransform: true,

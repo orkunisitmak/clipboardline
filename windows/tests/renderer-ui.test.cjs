@@ -299,6 +299,11 @@ test('closed preview arrows cross shelves by full item column, clamp without wra
  await f.key('ArrowRight');assert.equal(focusedCard(f),values.image[9].id);assert.equal(f.overlay,'');
 });
 
+test('a shelf filtered to pinned items with none pinned says No matching items like macOS',async()=>{
+ const f=fixture();await f.ready();await f.click('pinned-kind',{kind:'image'});
+ const shelf=f.main.match(/<section class="shelf[^"]*" data-shelf="image"[\s\S]*?<\/section>/)[0];assert.match(shelf,/<div class="empty"><strong>No matching items<\/strong><span>Try another search or filter\.<\/span><\/div>/);
+ assert.doesNotMatch(f.main,/No items yet/);
+});
 test('vertical navigation skips filtered empty and hidden shelves and Space/Enter use the destination',async()=>{
  const f=fixture();await f.ready();await f.click('pinned-kind',{kind:'text'});await f.click('activate-shelf',{kind:'image'});
  await f.key('ArrowDown');assert.equal(activeKind(f),'link');assert.deepEqual(selectedCards(f),[f.link]);
@@ -569,6 +574,13 @@ test('a mark dragged back to where it started takes no undo step like macOS',asy
  await f.pointer('pointerdown',150,110);await f.pointer('pointermove',150,140);await f.pointer('pointermove',150,110);await f.pointer('pointerup',150,110);assert.deepEqual(markupHistory(f),{undo:true,redo:true},'Resize');
  await f.pointer('pointerdown',120,80);await f.pointer('pointermove',160,90);await f.pointer('pointermove',120,80);await f.pointer('pointerup',120,80);assert.deepEqual(markupHistory(f),{undo:true,redo:true},'Move');
  await f.key('KeyZ',{ctrl:true,shift:true});await f.key('Escape');assert.deepEqual(f.state.items.find(value=>value.id===f.image).annotations.map(value=>value.type),['text','rectangle']);
+});
+test('Undo waits while a mark is being dragged, so the drag stays one undo step',async()=>{
+ const f=fixture({imageDocument:true});await f.ready();await f.key('KeyM');
+ await f.key('KeyR');await f.pointer('pointerdown',60,40);await f.pointer('pointermove',200,100);await f.pointer('pointerup',200,100);
+ await f.key('KeyV');await f.pointer('pointerdown',60,40);await f.pointer('pointerup',60,40);
+ await f.pointer('pointerdown',60,40);await f.pointer('pointermove',90,60);await f.key('KeyZ',{ctrl:true});await f.pointer('pointermove',100,70);await f.pointer('pointerup',100,70);
+ await f.key('KeyZ',{ctrl:true});await f.key('Escape');assert.deepEqual(f.state.items.find(value=>value.id===f.image).annotations.map(value=>[value.x,value.y]),[[60,40]]);
 });
 test('remapped Actions works in native search but disabled Actions leaves editor typing alone',async()=>{
  const f=fixture();await f.ready();f.api.emit({settings:{...f.state.settings,localShortcuts:{actions:'Ctrl+J'}}});await f.ready();
@@ -923,6 +935,16 @@ test('export and shortcut-conflict notices follow the selected language',async()
  }finally{fs.rmSync(directory,{recursive:true,force:true});}
 });
 
+test('F in a shelf preview keeps the current item when it stays visible like macOS',async()=>{
+ const f=fixture();await f.ready();f.state.items[1].pinned=true;f.state.items[2].pinned=true;f.api.emit({items:f.state.items});await f.ready();
+ await f.key('ArrowDown');await f.key('ArrowRight');assert.equal(focusedCard(f),f.text2);await f.key('Space');assert.match(f.overlay,/<span class="position" role="status">2 \/ 2<\/span>/);
+ await f.key('KeyF');assert.match(f.overlay,/<span class="position" role="status">2 \/ 2<\/span>/);assert.equal(focusedCard(f),f.text2);
+});
+test('F on a shelf with no pinned items keeps that shelf active so a second F turns the filter off like macOS',async()=>{
+ const f=fixture();await f.ready();assert.equal(activeKind(f),'image');
+ await f.key('KeyF');assert.equal(activeKind(f),'image');assert.match(f.main,/data-action="pinned-kind" data-kind="image" aria-pressed="true"/);
+ await f.key('KeyF');assert.equal(activeKind(f),'image');assert.match(f.main,/data-action="pinned-kind" data-kind="image" aria-pressed="false"/);assert.deepEqual(selectedCards(f),[f.image]);
+});
 test('after unpinning the focused card in pinned-only mode, the next arrow selects the first remaining card like macOS',async()=>{
  const f=fixture();await f.ready();const values=navigationItems(f,{image:4,text:0,link:0}).image.map(value=>({...value,pinned:true}));f.api.emit({items:values});await f.ready();
  await f.key('KeyF');assert.equal(focusedCard(f),values[0].id);

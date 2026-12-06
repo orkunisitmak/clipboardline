@@ -405,8 +405,8 @@ import Combine
     func favorite() {
         guard flushEdits(), !selectionInTrash else { return }
         let targets = actionIDs, pinning = !((try? store.allPinned(targets)) ?? true)
-        // Pinning saves a recent copy and unpinning leaves Pinned, so the selection would vanish: move it to the neighbour, as Move to Trash does.
-        let leaves = (query.scope == .recent && pinning) || (query.scope == .favorites && !pinning)
+        // Pinning saves a recent copy and unpinning leaves a Pinned-only view, so the selection would vanish: move it to the neighbour, as Move to Trash does.
+        let leaves = (query.scope == .recent && pinning) || (showingPinnedOnly && !pinning)
         if leaves, !targets.isEmpty { pendingKeyboardSelection = (neighbour(excluding: Set(targets)), query) }
         do { try store.toggleFavorite(targets) } catch { pendingKeyboardSelection = nil; notice = error.localizedDescription }
     }
@@ -487,7 +487,11 @@ import Combine
     }
     func unassign(_ folder: UUID) { guard flushEdits(), let id = inspected?.id else { return }; perform { try store.unassign(id, from: folder) } }
     func removeTag(_ tag: UUID) { guard flushEdits(), let id = inspected?.id else { return }; perform { try store.removeTag(tag, from: id) } }
-    func open() { guard let id = focusedID, let record = try? store.item(id), let url = record.linkURL ?? record.fileURL else { return }; NSWorkspace.shared.open(url) }
+    func open() {
+        guard let id = focusedID, let record = try? store.item(id) else { return }
+        if let url = record.linkURL { ExternalOpen.openWebURL(url) }
+        else if let url = record.fileURL { ExternalOpen.openMediaFile(url) }
+    }
     func newNote() { guard flushEdits() else { return }; perform { let note = try store.createNote(); query = LibraryQuery(scope: .saved, kind: .text); search = ""; pendingQuery?.cancel(); inspectorVisible = true; focusedID = note.id; selectedIDs = [note.id]; _ = inspect(note.id); pendingDetailsSelection = PendingDetailsSelection(id: note.id, query: query, mayBroaden: false); reload() } }
     func perform(_ action: () throws -> Void) { do { try action() } catch { notice = error.localizedDescription } }
     @discardableResult private func inspect(_ id: UUID?) -> Bool {

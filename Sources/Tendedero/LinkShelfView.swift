@@ -103,7 +103,7 @@ struct LinkGrabArea: NSViewRepresentable {
             menu.addItem(ClosureMenuItem(L("Preview")) { line.onLinkPreviewRequested?(id) })
             menu.addItem(ClosureMenuItem(line.menuPinIsUnpin(id, shelf: .links) ? L("Unpin") : L("Pin favorite")) { line.pinFromMenu(id, shelf: .links) })
             menu.addItem(ClosureMenuItem(L("Name and pin…")) { line.requestNameAndPin(id, on: .links) })
-            menu.addItem(ClosureMenuItem(L("Open in browser")) { if let url = entry.linkURL { NSWorkspace.shared.open(url) } })
+            menu.addItem(ClosureMenuItem(L("Open in browser")) { if let url = entry.linkURL { ExternalOpen.openWebURL(url) } })
             menu.addItem(ClosureMenuItem(L("Move to Trash…")) {
                 line.focusShelf(.links)
                 links.select(id, preservingSelection: true, width: line.viewportWidth)

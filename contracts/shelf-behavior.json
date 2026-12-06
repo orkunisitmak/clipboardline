@@ -36,7 +36,7 @@
       {
         "id": "native-text-file-drag",
         "macos": "Text drag advertises plain text and per-item .txt files together; links offer .webloc copies.",
-        "windows": "Shelf text drag inserts text and shelf image drag exports files. Library card drag adds selected items to folders; Alt-drag exports native file copies (.txt/.url for text/links).",
+        "windows": "Shelf text drag inserts text, shows a notice (at most three times per session) to start the drag again while holding Alt for a file drop on the Desktop or a folder, and shelf image drag exports files. Library card drag adds selected items to folders; Alt-drag exports native file copies (.txt/.url for text/links).",
         "reason": "Electron native startDrag exposes files without a simultaneous Unicode-text payload. The explicit Alt gesture preserves direct text insertion and offers both outcomes; native link file types follow each operating system."
       },
       {
@@ -103,9 +103,21 @@
       },
       {
         "id": "link-title-quoted-greater-than",
-        "behavior": "A greater-than sign inside a quoted meta value, such as content=\"Tips > Tricks\", is part of the value, so the link preview shows the full title.",
-        "macos": "PublicLinkHTMLMetadata reads quoted attribute values whole; PublicLinkPolicyTests.testGreaterThanInsideQuotedMetaValueKeepsTheTitle covers it.",
-        "windows": "meta in lib/network.cjs reads quoted attribute values whole; link-metadata-embed.test.cjs covers it."
+        "behavior": "A greater-than sign inside a quoted meta value, such as content=\"Tips > Tricks\", or inside a quoted attribute of the title start tag, such as <title data-x=\"a>b\">, is part of the value, so the link preview shows the full title. A quote that never closes is text, and the tag ends at its first >.",
+        "macos": "PublicLinkHTMLMetadata reads quoted attribute values of meta and title tags whole; PublicLinkPolicyTests.testGreaterThanInsideQuotedMetaValueKeepsTheTitle and testQuotedGreaterThanInATitleStartTagDoesNotEndIt cover it.",
+        "windows": "meta and titleText in lib/network.cjs read quoted attribute values whole; link-metadata-embed.test.cjs covers it."
+      },
+      {
+        "id": "link-title-exact-tag",
+        "behavior": "A link preview's page title comes only from a title element: the name must end at ASCII whitespace, / or >, so a custom element such as <title-widget> or a tag like <titlex> is not the title.",
+        "macos": "HTMLText.titleText in PublicLinkNetwork.swift ends the name with endsTagName; PublicLinkPolicyTests.testTitleIsReadOnlyFromTheExactTitleTagLikeWindows covers it.",
+        "windows": "titleText in lib/network.cjs matches <title(?=[\\t\\n\\f\\r />]); link-metadata-embed.test.cjs 'a custom element that starts with title is not the page title' covers it."
+      },
+      {
+        "id": "link-preview-unclosed-blocks",
+        "behavior": "A link preview reads the page the way a browser parses it: the title and image never come from inside a comment or a script, style or textarea element, and one that is never closed hides the rest of the page. <!--> and <!---> are empty comments, and a comment ends at --> or --!>. Only the exact names open these elements, so a custom element such as <script-widget> hides nothing, and a marker inside a meta tag's attribute value, or inside any tag's quoted attribute value, starts nothing. A quoted > inside a script, style or textarea start tag does not end it. A script, style or textarea tag without its closing > also hides nothing.",
+        "macos": "PublicLinkHTMLMetadata drops comments and script, style and textarea elements, unclosed ones to the end of the page; PublicLinkPolicyTests.testUnclosedBlocksHideTheRestOfThePage, testCustomElementsNamedLikeRawTextStartNothing, testMarkersInsideMetaAttributesStartNothing, testMarkersInsideQuotedAttributesOfAnyTagStartNothing and testQuotedGreaterThanInABlockStartTagDoesNotEndIt cover it.",
+        "windows": "withoutNonMetadata in lib/network.cjs drops comments and script, style and textarea elements, unclosed ones to the end of the page; link-metadata-embed.test.cjs covers it."
       },
       {
         "id": "link-blank-thumbnail",
@@ -130,6 +142,12 @@
         "behavior": "Copying the same image again keeps one Library item: the existing item moves to the front and keeps its pin, name, tags and folders. A different image is a new item.",
         "macos": "LibraryStore.captureImage finds a live image with identical original bytes (file size first, then SHA-256), moves it to the front and removes the duplicate clipboard PNG; LibraryStoreTests.testRecopiedIdenticalImageMovesTheExistingItemToTheFrontAndKeepsItsOrganization covers it.",
         "windows": "Store.insert matches a live image by its managed PNG hash and moves it to the front; model.test.cjs 'exact image recopy moves the image in front of another image and preserves saved organization' covers it."
+      },
+      {
+        "id": "clipboard-image-limit",
+        "behavior": "A copied image larger than 40,000,000 pixels or 32 MB is not captured, and no notice is shown, so the same copy is skipped on both platforms; a copied image within both limits lands on the Image shelf.",
+        "macos": "ClipboardWatcher.validatedPNG rejects data over maximumDataBytes (32 MB) and images over maximumPixelCount (40,000,000); ClipboardWatcherTests.testValidationRejectsEmptyOversizedAndMislabeledData covers it.",
+        "windows": "readClipboardContent in lib/clipboard-policy.cjs skips a PNG over 32 MB or 40,000,000 pixels and Store.insert refuses one, while files imported from disk keep the larger limit; clipboard-admission.test.cjs and model.test.cjs cover it."
       },
       {
         "id": "link-tracking-parameters",
