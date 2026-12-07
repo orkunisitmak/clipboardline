@@ -398,8 +398,6 @@ struct PublicLinkHTMLMetadata: Equatable, Sendable {
     /// only to find a label.
     static func decode(_ data: Data, contentType: String = "") -> String {
         let head = String(data: data.prefix(2048), encoding: .isoLatin1) ?? ""
-        var metaAttributes: [String] = []
-        _ = HTMLText(head).removingCommentsAndRawText { if metaAttributes.count < 256 { metaAttributes.append($0) } }
         func labels(_ pattern: String, in text: String) -> [String] {
             guard let regex = try? NSRegularExpression(pattern: pattern, options: .caseInsensitive) else { return [] }
             return regex.matches(in: text, range: NSRange(text.startIndex..., in: text)).compactMap { Range($0.range(at: 1), in: text).map { String(text[$0]) } }
@@ -408,20 +406,19 @@ struct PublicLinkHTMLMetadata: Equatable, Sendable {
         let xml = contentType.range(of: "application/xhtml+xml", options: .caseInsensitive) == nil ? [] :
             Array(labels(#"^\s*<\?xml[^>]*\sencoding\s*=\s*["']([\w.:-]+)"#, in: head).prefix(1))
         // A meta declaration of UTF-16 cannot be true for ASCII-compatible markup; HTML treats it as UTF-8.
-        let attributePattern = try? NSRegularExpression(pattern: #"([A-Za-z_:][A-Za-z0-9_:.-]*)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'=<>`]+)))?"#)
-        let meta = metaAttributes.compactMap { raw -> String? in
-            guard let attributePattern else { return nil }
-            var attributes: [String: String] = [:]
-            for match in attributePattern.matches(in: raw, range: NSRange(raw.startIndex..., in: raw)) {
-                guard let keyRange = Range(match.range(at: 1), in: raw),
-                      let valueRange = (2...4).compactMap({ Range(match.range(at: $0), in: raw) }).first else { continue }
-                attributes[String(raw[keyRange]).lowercased()] = String(raw[valueRange])
+        var meta: [String] = []
+        _ = HTMLText(head).removingCommentsAndRawText { start, raw in
+            guard start < 2048 else { return }
+            let attributes = Self.htmlAttributes(String(raw.unicodeScalars.prefix(max(0, 2048 - start - 5))))
+            let charset = attributes["charset"]?.trimmingCharacters(in: .whitespacesAndNewlines)
+            if let charset, !charset.isEmpty {
+                meta.append(charset.lowercased().hasPrefix("utf-16") ? "utf-8" : charset)
+            } else if attributes["http-equiv"]?.trimmingCharacters(in: .whitespacesAndNewlines).caseInsensitiveCompare("content-type") == .orderedSame,
+                      let content = attributes["content"],
+                      let charset = labels(#"(?:^|;)\s*charset\s*=\s*["']?([\w.:-]+)"#, in: content).first {
+                meta.append(charset.lowercased().hasPrefix("utf-16") ? "utf-8" : charset)
             }
-            if let charset = attributes["charset"] { return charset }
-            guard attributes["http-equiv"]?.caseInsensitiveCompare("content-type") == .orderedSame,
-                  let content = attributes["content"] else { return nil }
-            return labels(#"(?:^|;)\s*charset\s*=\s*["']?([\w.:-]+)"#, in: content).first
-        }.map { $0.lowercased().hasPrefix("utf-16") ? "utf-8" : $0 }
+        }
         let header = Array(labels(#"(?:^|;)\s*charset\s*=\s*["']?([\w.:-]+)"#, in: contentType).prefix(1))
         let declared: [String] = bom + header + xml + meta
         if let encoding = declared.lazy.compactMap(Self.encoding(for:)).first {
@@ -429,6 +426,35 @@ struct PublicLinkHTMLMetadata: Equatable, Sendable {
             if let text = String(data: data, encoding: encoding) { return text }
         }
         return String(data: data, encoding: .utf8) ?? String(data: data, encoding: .windowsCP1252) ?? String(data: data, encoding: .isoLatin1) ?? ""
+    }
+    private static func htmlAttributes(_ source: String) -> [String: String] {
+        let scalars = Array(source.unicodeScalars)
+        func isWhitespace(_ scalar: Unicode.Scalar) -> Bool { [0x09, 0x0A, 0x0C, 0x0D, 0x20].contains(scalar.value) }
+        var attributes: [String: String] = [:], index = 0
+        while index < scalars.count {
+            while index < scalars.count, isWhitespace(scalars[index]) || scalars[index] == "/" { index += 1 }
+            let nameStart = index
+            while index < scalars.count, !isWhitespace(scalars[index]), scalars[index] != "=", scalars[index] != ">" { index += 1 }
+            guard index > nameStart else { index += 1; continue }
+            let name = String(String.UnicodeScalarView(scalars[nameStart..<index])).lowercased()
+            while index < scalars.count, isWhitespace(scalars[index]) { index += 1 }
+            guard index < scalars.count, scalars[index] == "=" else { continue }
+            index += 1
+            while index < scalars.count, isWhitespace(scalars[index]) { index += 1 }
+            let quote: Unicode.Scalar? = index < scalars.count && (scalars[index] == "\"" || scalars[index] == "'") ? scalars[index] : nil
+            if quote != nil { index += 1 }
+            let valueStart = index
+            if let quote {
+                while index < scalars.count, scalars[index] != quote { index += 1 }
+                guard index < scalars.count else { break }
+                attributes[name] = String(String.UnicodeScalarView(scalars[valueStart..<index]))
+                index += 1
+            } else {
+                while index < scalars.count, !isWhitespace(scalars[index]), scalars[index] != ">" { index += 1 }
+                attributes[name] = String(String.UnicodeScalarView(scalars[valueStart..<index]))
+            }
+        }
+        return attributes
     }
     private static func encoding(for label: String) -> String.Encoding? {
         // WHATWG maps the Latin-1 and Latin-5 labels to their Windows supersets.
@@ -495,7 +521,7 @@ private struct HTMLText {
 
     /// The page without comments, scripts, styles and textareas. As in a browser, one that is never closed hides the rest of
     /// the page, and a start tag is skipped whole, so a marker inside one of its quoted attribute values starts nothing.
-    func removingCommentsAndRawText(onMetaAttributes: ((String) -> Void)? = nil) -> HTMLText {
+    func removingCommentsAndRawText(onMetaAttributes: ((Int, String) -> Void)? = nil) -> HTMLText {
         var kept: [Unicode.Scalar] = [], copied = 0, index = 0
         var commentClose = Resume(), tagClose = Resume(), rawTextClose = Self.rawTextElements.map { _ in Resume() }
         // Quoted meta scans that fail can overlap, so together they get a fixed number of steps, as in `metaAttributes`.
@@ -506,9 +532,13 @@ private struct HTMLText {
         kept.reserveCapacity(scalars.count)
         scan: while let open = first(Self.less, from: index) {
             var end: Int?
-            if starts(Self.meta, at: open), let attributes = metaTag(at: open, tagClose: &tagClose, quotedSteps: &quotedSteps) {
-                onMetaAttributes?(string(attributes))
-                index = attributes.upperBound + 1; continue
+            if starts(Self.meta, at: open), endsWord(at: open + Self.meta.count) {
+                if let attributes = metaTag(at: open, tagClose: &tagClose, quotedSteps: &quotedSteps) {
+                    onMetaAttributes?(open, string(attributes))
+                    index = attributes.upperBound + 1; continue
+                }
+                onMetaAttributes?(open, string(min(open + Self.meta.count, scalars.count)..<scalars.count))
+                break scan
             }
             if starts(Self.comment, at: open) {
                 // `<!-->` and `<!--->` are empty comments; any other one ends at `-->` or `--!>`, or runs to the end of the page.

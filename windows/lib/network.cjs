@@ -88,7 +88,7 @@ const entities = value => value.replace(ENTITY, (match, decimal, hex, name) => {
 function decodeHTML(bytes, type = '') {
   const head = bytes.subarray(0, 2048).toString('latin1'), known = label => { try { return new TextDecoder(label).encoding; } catch { return ''; } };
   // Encoding sniffing order: BOM, Content-Type charset parameter, XML declaration (XHTML), meta charset; unknown labels fall through.
-  const declared = metaCharsetLabels(head).map(value => /^utf-16/i.test(value) ? 'utf-8' : value), label = [
+  const declared = metaCharsetLabels(head).map(value => /^utf-16/i.test(value.trim()) ? 'utf-8' : value.trim()), label = [
     bytes[0] === 0xef && bytes[1] === 0xbb && bytes[2] === 0xbf ? 'utf-8' : '',
     /(?:^|;)\s*charset\s*=\s*["']?([\w.:-]+)/i.exec(type)?.[1],
     /application\/xhtml\+xml/i.test(type) ? /^\s*<\?xml[^>]*\sencoding\s*=\s*["']([\w.:-]+)/i.exec(head)?.[1] : '',
@@ -200,11 +200,11 @@ function withoutNonMetadata(html, onMetaTag) {
   for (let match; (match = opener.exec(html));) {
     const body = opener.lastIndex; let stop;
     if (match[1]) {
-      let end = metaEnd(body), isMetaTag = end >= 0;
+      let end = metaEnd(body);
       // A meta tag meta() does not read is an ordinary start tag.
       if (end < 0) { let name = body; while (name < html.length && !/[\t\n\f\r />]/.test(html[name])) name++; end = startTagEnd(name); }
-      if (end < 0) break;
-      if (isMetaTag) onMetaTag?.(html.slice(match.index, end + 1));
+      if (end < 0) { onMetaTag?.(html.slice(match.index), match.index); break; }
+      onMetaTag?.(html.slice(match.index, end + 1), match.index);
       opener.lastIndex = end + 1; continue;
     }
     if (match[2]) {
@@ -225,16 +225,37 @@ function withoutNonMetadata(html, onMetaTag) {
 }
 function metaCharsetLabels(html) {
   const labels = [];
-  withoutNonMetadata(html, tag => {
+  withoutNonMetadata(html, (tag, start) => {
+    const source = tag.slice(5, Math.max(5, 2048 - start));
     const attributes = {};
-    for (const attr of tag.slice(5, -1).matchAll(/([A-Za-z_:][A-Za-z0-9_:.-]*)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'=<>`]+)))?/g)) {
-      const value = attr[2] ?? attr[3] ?? attr[4];
-      if (value !== undefined) attributes[attr[1].toLowerCase()] = value;
+    let index = 0;
+    const whitespace = char => char === ' ' || char === '\t' || char === '\n' || char === '\f' || char === '\r';
+    while (index < source.length) {
+      while (index < source.length && (whitespace(source[index]) || source[index] === '/')) index++;
+      const nameStart = index;
+      while (index < source.length && !whitespace(source[index]) && source[index] !== '=' && source[index] !== '>') index++;
+      if (index === nameStart) { index++; continue; }
+      const name = source.slice(nameStart, index).toLowerCase();
+      while (index < source.length && whitespace(source[index])) index++;
+      if (source[index] !== '=') continue;
+      index++;
+      while (index < source.length && whitespace(source[index])) index++;
+      const quote = source[index] === '"' || source[index] === "'" ? source[index++] : '';
+      const valueStart = index;
+      if (quote) {
+        while (index < source.length && source[index] !== quote) index++;
+        if (index === source.length) break;
+        attributes[name] = source.slice(valueStart, index++);
+      } else {
+        while (index < source.length && !whitespace(source[index]) && source[index] !== '>') index++;
+        attributes[name] = source.slice(valueStart, index);
+      }
     }
-    if (attributes.charset) labels.push(attributes.charset);
+    const charset = attributes.charset?.trim();
+    if (charset) labels.push(charset);
     else if (attributes['http-equiv']?.trim().toLowerCase() === 'content-type') {
       const match = /(?:^|;)\s*charset\s*=\s*["']?([\w.:-]+)/i.exec(attributes.content || '');
-      if (match) labels.push(match[1]);
+      if (match) labels.push(match[1].trim());
     }
   });
   return labels;
