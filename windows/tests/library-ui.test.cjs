@@ -221,6 +221,12 @@ test('Library Trash has no Pin button on a trashed card and Ctrl+Shift+T does no
  const before=f.commands.length;await f.click('card-pin',{id:f.text1});await f.key('KeyT',{ctrl:true,shift:true});
  assert.deepEqual(f.commands.slice(before).filter(c=>c.action==='pin'),[]);assert.doesNotMatch(f.overlay||'',/<input/);
 });
+test('an item lists its tags in folded-name order on cards, list rows and the inspector like macOS',async()=>{
+ const f=fixture();await f.ready();f.state.items[1].tags=['zeta','Alpha','beta'];f.api.emit({items:f.state.items});await f.ready();await savedLibrary(f);assert.equal(focusedCard(f),f.text1);
+ assert.deepEqual([...f.main.match(/<span class="card-tags">([\s\S]*?)<\/span><\/span>/)[1].matchAll(/<span class="tag">([^<]*)/g)].map(match=>match[1]),['Alpha','beta']);
+ assert.deepEqual([...f.main.match(/<aside class="inspector"[\s\S]*?<\/aside>/)[0].matchAll(/<span>#([^<]*)<\/span>/g)].map(match=>match[1]),['Alpha','beta','zeta']);
+ await f.click('view-mode');assert.match(f.main,/<span class="list-tags">Alpha, beta, zeta<\/span>/);
+});
 test('the inspector Add to folder button does not open the folder picker for a trashed item',async()=>{
  const f=fixture();await f.ready();f.state.folders=[{id:'20000000-0000-4000-8000-000000000001',name:'Client work'}];f.state.items[0].trashedAt=1000;f.api.emit({items:f.state.items,folders:f.state.folders});await f.ready();await f.key('KeyL');await f.click('scope',{scope:'trash'});
  await f.key('KeyA',{ctrl:true});const before=f.commands.length;
@@ -395,6 +401,12 @@ test('Reset crop preserves annotations and Clear annotations preserves crop',asy
  image.crop={x:10,y:10,width:500,height:150};f.api.emit({items:f.state.items});await f.ready();await f.key('KeyM');await f.click('clear-annotations');await f.click('save-image');assert.deepEqual(image.crop,{x:10,y:10,width:500,height:150});assert.deepEqual(image.annotations,[]);
 });
 
+test('a Library preview whose item stops matching the search shows an em dash position like macOS',async()=>{
+ const f=fixture();await f.ready();await recent(f);await f.input('search-input','Text one');assert.deepEqual(cards(f),[f.text1]);
+ await f.key('Space');assert.match(f.overlay,/<span class="position" role="status">1 \/ 1<\/span>/);
+ await f.key('KeyE');await f.input('text-editor','Changed');await f.key('Enter',{ctrl:true});
+ assert.deepEqual(cards(f),[]);assert.match(f.overlay,/<span class="position" role="status">— \/ 0<\/span>/);
+});
 test('image crop undo and redo remain available after Done returns to browsing preview',async()=>{
  const f=fixture();await f.ready();await f.key('Space');await f.key('KeyC');await f.pointer('pointerdown',60,30);await f.pointer('pointermove',500,150);await f.pointer('pointerup',500,150);await f.key('Enter');assert.deepEqual(f.state.items[0].crop,{x:60,y:30,width:440,height:120});assert.doesNotMatch(f.overlay,/markup-canvas/);
  await f.key('KeyZ',{ctrl:true});assert.equal(f.state.items[0].crop,null);assert.doesNotMatch(f.overlay,/markup-canvas/);
@@ -451,6 +463,12 @@ test('default text drag preserves combined text insertion while Alt drag request
  await f.key('ArrowDown');drag=await f.drag(f.link);assert.equal(drag.prevented,undefined);assert.equal(drag.data.get('text/plain'),'https://example.com/reference');await f.drag(f.link,{alt:true});assert.deepEqual(f.commands.at(-1).payload.ids,[f.link]);
 });
 
+test('Up on the first Library row and Down on the last keep a Select All selection like macOS',async()=>{
+ const f=fixture();await f.ready();await recent(f);const all=cards(f),selected=()=>[...f.main.matchAll(/<article class="[^"]*\bselected\b[^"]*"[^>]*data-item-id="([^"]+)"/g)].map(match=>match[1]);
+ assert.ok(all.length>1);assert.equal(focusedCard(f),all[0]);await f.key('KeyA',{ctrl:true});assert.deepEqual(selected(),all);
+ await f.key('ArrowUp');assert.equal(focusedCard(f),all[0]);assert.deepEqual(selected(),all);
+ await f.key('ArrowRight',{ctrl:true});await f.key('KeyA',{ctrl:true});await f.key('ArrowDown');assert.equal(focusedCard(f),all.at(-1));assert.deepEqual(selected(),all);
+});
 test('after editing text column one, Up previews image column one and explicit First moves to the first image',async()=>{
  const f=fixture();await f.ready();const newer='00000000-0000-4000-8000-000000000005';f.state.items.push({...structuredClone(f.state.items[0]),id:newer,createdAt:2000,name:'New first image',mediaUrl:'appmedia://media/'+newer,originalMediaUrl:'appmedia://media/'+newer+'/original'});f.api.emit({items:f.state.items});await f.ready();await f.api.command('hide');await f.api.command('show');await f.ready();await f.key('ArrowDown');await f.key('ArrowRight');await f.key('Space');await f.key('KeyE');await f.input('text-editor','Edited second column text');await f.key('Enter',{ctrl:true});await f.key('ArrowUp');assert.match(f.overlay,/aria-label="Synthetic image"/);assert.match(f.main,new RegExp('card kind-image focused selected[^>]*data-item-id="'+f.image+'"'));await f.key('ArrowLeft',{ctrl:true});assert.match(f.overlay,/aria-label="New first image"/);assert.match(f.main,new RegExp('card kind-image focused selected[^>]*data-item-id="'+newer+'"'));
 });

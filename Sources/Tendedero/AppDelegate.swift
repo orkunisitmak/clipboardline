@@ -1807,7 +1807,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             else if snapshot.origin == .shelfPreview, let session = previewSession { _ = session.toggleFavorites(); updatePreview(session) }
             else { line.setActiveFavorites(!line.activeFavoritesOnly) }
         case .open:
-            if let id = snapshot.singleID, let record = try? line.library?.item(id), let url = record.linkURL { NSWorkspace.shared.open(url) }
+            if let id = snapshot.singleID, let record = try? line.library?.item(id), let url = record.linkURL { ExternalOpen.openWebURL(url) }
         case .editText, .finishEditing, .cropImage, .markup, .markupSelect, .markupPen, .markupMarker, .markupRectangle, .markupEllipse, .markupArrow, .markupLine, .markupText:
             if snapshot.inLibrary { _ = libraryController?.performPreviewAction(action, id: snapshot.singleID) }
             else {
@@ -1931,7 +1931,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         case .refreshLink: metadataService?.request(snapshot.ids, force: true)
         case .openFile, .quickLook, .revealFile:
             guard let id = snapshot.singleID, let record = try? line.library?.item(id), let url = record.fileURL else { return }
-            if action == .openFile { NSWorkspace.shared.open(url) }
+            if action == .openFile { ExternalOpen.openMediaFile(url) }
             else if action == .quickLook { QuickLook.shared.show([url], at: 0) }
             else { NSWorkspace.shared.activateFileViewerSelecting([url]) }
         case .saveToDesktop: if let id = snapshot.singleID { line.saveToDesktop(id) }
