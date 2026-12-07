@@ -6,7 +6,7 @@ const fs=require('node:fs');
 const os=require('node:os');
 const path=require('node:path');
 const {Store}=require('../lib/model.cjs');
-const {copyNewCapture,PASTE_SETTLE_MS}=require('../lib/capture-copy.cjs');
+const {captureOrder,copyNewCapture,PASTE_SETTLE_MS}=require('../lib/capture-copy.cjs');
 
 const png=Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVQIHWP4z8DwHwAFgAI/ScLbtAAAAABJRU5ErkJggg==','base64');
 function fixture(fn){const dir=fs.mkdtempSync(path.join(os.tmpdir(),'clipboardline-capture-copy-'));return Promise.resolve().then(()=>fn(new Store(dir,{clock:()=>1000}),dir)).finally(()=>fs.rmSync(dir,{recursive:true,force:true}));}
@@ -66,4 +66,20 @@ test('a capture during a direct paste, or just after it, hangs without replacing
   assert.equal(await arrive(s,later,written,false),true);
   assert.deepEqual(written,[[later.id]]);
   assert.equal(PASTE_SETTLE_MS,1000,'Matches the macOS settle time after a direct paste');
+}));
+
+test('an earlier capture whose shelves open last does not replace a later copied one',()=>fixture(async s=>{
+  s.modify('setSettings',{patch:{copyNewCaptures:true}});
+  const order=captureOrder(),written=[],write=async selected=>{written.push(selected.map(entry=>entry.id));};
+  const copy=(item,turn)=>copyNewCapture({settings:s.data.settings,item,items:s.data.items,write,order,turn,warn:()=>{}});
+  const first=s.insert('image',png),firstTurn=order.arrive();
+  const second=s.insert('image',Buffer.concat([png,Buffer.from([1])])),secondTurn=order.arrive();
+  assert.equal(await copy(second,secondTurn),true);
+  assert.equal(await copy(first,firstTurn),false);
+  assert.deepEqual(written,[[second.id]]);
+  const recording=s.insert('image',Buffer.concat([png,Buffer.from([2])]));recording.recording=true;
+  const third=s.insert('image',Buffer.concat([png,Buffer.from([3])])),thirdTurn=order.arrive(),recordingTurn=order.arrive();
+  assert.equal(await copy(recording,recordingTurn),false);
+  assert.equal(await copy(third,thirdTurn),true,'a later capture that was not copied does not hold back an earlier one');
+  assert.deepEqual(written,[[second.id],[third.id]]);
 }));

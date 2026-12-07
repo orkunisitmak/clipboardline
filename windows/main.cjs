@@ -23,7 +23,7 @@ const {MediaJobs,MAXIMUM_VIDEO_BYTES}=require('./lib/media.cjs');
 const {copyFiles,cancelFileCopies}=require('./lib/native-files.cjs');
 const {exportCopies}=require('./lib/export-copies.cjs');
 const {decodeTextFile}=require('./lib/text-file.cjs');
-const {copyNewCapture,PASTE_SETTLE_MS}=require('./lib/capture-copy.cjs');
+const {captureOrder,copyNewCapture,PASTE_SETTLE_MS}=require('./lib/capture-copy.cjs');
 const {FolderWatchers}=require('./lib/folder-watchers.cjs');
 const native = require('./lib/native.cjs');
 const {PasteTargetTracker}=require('./lib/paste-target.cjs');
@@ -238,7 +238,8 @@ async function captureNotCopied(text){if(!desiredVisible)await show('shelves');n
 // A capture that arrived during a direct paste or its settle time stays off the
 // clipboard even when its shelves take longer than that to open.
 function pastingNow(){return pastePromise!==null||Date.now()<pasteSettlesAt;}
-function copyCapture(item,arrivedPasting){return copyNewCapture({settings:store.data.settings,item,items:store.data.items,write:writeClipboard,pasting:arrivedPasting||pastingNow(),failed:captureNotCopied});}
+const captureTurns=captureOrder();
+function copyCapture(item,arrivedPasting,turn){return copyNewCapture({settings:store.data.settings,item,items:store.data.items,write:writeClipboard,pasting:arrivedPasting||pastingNow(),order:captureTurns,turn,failed:captureNotCopied});}
 async function copy(payload,paste=false) {
   if(pastePromise)return pastePromise;
   const selected=store.selected(ids(payload.ids));
@@ -290,7 +291,7 @@ async function capture() {
     const display=screen.getDisplayNearestPoint(screen.getCursorScreenPoint());
     const sources=await desktopCapturer.getSources({types:['screen'],thumbnailSize:{width:Math.round(display.size.width*display.scaleFactor),height:Math.round(display.size.height*display.scaleFactor)}});
     const source=sources.find(s=>s.display_id===String(display.id))||sources[0];if(!source||source.thumbnail.isEmpty())throw new Error('Screen capture is unavailable');
-    const item=store.insert('image',source.thumbnail.toPNG(),{fullSize:true}),arrivedPasting=pastingNow();queueOCR(item.id);refreshImageSearch();await show('shelves',{selectId:item.id,kind:'image',preview:true,crop:true});await copyCapture(item,arrivedPasting);return{id:item.id};
+    const item=store.insert('image',source.thumbnail.toPNG(),{fullSize:true}),arrivedPasting=pastingNow(),turn=captureTurns.arrive();queueOCR(item.id);refreshImageSearch();await show('shelves',{selectId:item.id,kind:'image',preview:true,crop:true});await copyCapture(item,arrivedPasting,turn);return{id:item.id};
   }catch(error){if(wasVisible)await show(view);throw error;}
 }
 async function ocr(id,quiet=false){if(ocrJobs.has(id))return ocrJobs.get(id);const promise=recognize(id,quiet);ocrJobs.set(id,promise);try{return await promise;}finally{ocrJobs.delete(id);}}
@@ -340,7 +341,7 @@ function systemScreenshotFolder(resolve) {
   return systemScreenshots;
 }
 function configureWatchers(resolve=true) {
-  folderWatchers??=new FolderWatchers({importFile,notify,closing:()=>closing,imported:record=>{broadcast();const arrivedPasting=pastingNow();void (async()=>{if(store.data.settings.openAfterScreenshot)await show('shelves',{selectId:record.id,kind:'image'});await copyCapture(record,arrivedPasting);})().catch(err=>{console.warn('Watch folder import error:',err?.message||err);});}});
+  folderWatchers??=new FolderWatchers({importFile,notify,closing:()=>closing,imported:record=>{broadcast();const arrivedPasting=pastingNow(),turn=captureTurns.arrive();void (async()=>{if(store.data.settings.openAfterScreenshot)await show('shelves',{selectId:record.id,kind:'image'});await copyCapture(record,arrivedPasting,turn);})().catch(err=>{console.warn('Watch folder import error:',err?.message||err);});}});
   folderWatchers.configure(watchedFolders(store.data.settings,systemScreenshotFolder(resolve)));
 }
 let shortcutRegistry,shortcutRecording=null;
