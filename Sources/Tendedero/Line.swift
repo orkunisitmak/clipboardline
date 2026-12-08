@@ -609,7 +609,7 @@ final class Line: ObservableObject {
     private var arrivalIDs = Set<UUID>()
     private var lastThumbnailIDs = Set<UUID>()
     private var lastThumbnailPixels = 0
-    private let copyImageOverride: ((URL) -> Void)?
+    private let copyImageOverride: ((URL) throws -> Void)?
 
     var retentionDays: Int { history.retentionDays }
     func retentionDays(for kind: LibraryKind) -> Int { HistoryRetention.days(kind, defaults: defaults) }
@@ -905,7 +905,7 @@ final class Line: ObservableObject {
     init(defaults: UserDefaults = .standard, inbox: URL = Inbox.folder,
          now: @escaping () -> Date = Date.init, breeze: Bool = true,
          moveToTrash: @escaping (URL) throws -> URL = HistoryFiles.systemTrash,
-         copyImage: ((URL) -> Void)? = nil, copyText: ((String) -> Void)? = nil, library: LibraryStore? = nil, pruneOnLoad: Bool = true) {
+         copyImage: ((URL) throws -> Void)? = nil, copyText: ((String) -> Void)? = nil, library: LibraryStore? = nil, pruneOnLoad: Bool = true) {
         self.library = library
         shelfSearch = library.map { ShelfSearchModel(store: $0) }
         self.defaults = defaults
@@ -1051,7 +1051,9 @@ final class Line: ObservableObject {
         guard !savingEdits || onFlushPreview() else { return false }
         let images = library == nil ? images : images.compactMap { snapshot in items.first { $0.id == snapshot.id && !$0.falling } }
         guard !images.isEmpty else { return false }
-        if let copyImageOverride, pasteboard == nil { images.forEach { copyImageOverride($0.url) } }
+        if let copyImageOverride, pasteboard == nil {
+            do { try images.forEach { try copyImageOverride($0.url) } } catch { notice = L("Could not copy selected items"); return false }
+        }
         else {
             do {
                 guard ClipboardTransfer.write(try ClipboardTransfer.imageItems(images.map(\.url)), to: pasteboard ?? .general) else {
