@@ -125,6 +125,8 @@ import XCTest
         XCTAssertEqual(try page("<meta http-equiv=\" Content-Type \" content=\"text/html; charset=windows-1254\"><title>\(title)</title>", .windowsCP1254).title, title)
         XCTAssertEqual(try page(String(repeating: "<meta>", count: 257) + "<meta charset=windows-1254><title>\(title)</title>", .windowsCP1254).title, title)
         XCTAssertEqual(try page("<meta charset=\"windows-1254\" data-x=\"" + String(repeating: "x", count: 2200) + "\"><title>\(title)</title>", .windowsCP1254).title, title)
+        XCTAssertEqual(try page("<meta charset=\"utf-8\" charset=\"windows-1252\"><title>\(title)</title>", .utf8).title, title)
+        XCTAssertEqual(try page("<meta content=\"" + String(repeating: "x", count: 9000) + "\"><!-- <title>Fake</title> --><title>Real</title>", .utf8).title, "Real")
         for decoy in ["<!-- <meta charset=\"windows-1252\"> -->",
                       "<script>const fake = '<meta charset=\"windows-1252\">';</script>",
                       "<div data-value=\"<meta charset='windows-1252'>\"></div>"] {

@@ -245,10 +245,11 @@ function metaCharsetLabels(html) {
       if (quote) {
         while (index < source.length && source[index] !== quote) index++;
         if (index === source.length) break;
-        attributes[name] = source.slice(valueStart, index++);
+        if (!Object.hasOwn(attributes, name)) attributes[name] = source.slice(valueStart, index);
+        index++;
       } else {
         while (index < source.length && !whitespace(source[index]) && source[index] !== '>') index++;
-        attributes[name] = source.slice(valueStart, index);
+        if (!Object.hasOwn(attributes, name)) attributes[name] = source.slice(valueStart, index);
       }
     }
     const charset = attributes.charset?.trim();

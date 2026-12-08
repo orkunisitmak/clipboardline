@@ -447,11 +447,11 @@ struct PublicLinkHTMLMetadata: Equatable, Sendable {
             if let quote {
                 while index < scalars.count, scalars[index] != quote { index += 1 }
                 guard index < scalars.count else { break }
-                attributes[name] = String(String.UnicodeScalarView(scalars[valueStart..<index]))
+                if attributes[name] == nil { attributes[name] = String(String.UnicodeScalarView(scalars[valueStart..<index])) }
                 index += 1
             } else {
                 while index < scalars.count, !isWhitespace(scalars[index]), scalars[index] != ">" { index += 1 }
-                attributes[name] = String(String.UnicodeScalarView(scalars[valueStart..<index]))
+                if attributes[name] == nil { attributes[name] = String(String.UnicodeScalarView(scalars[valueStart..<index])) }
             }
         }
         return attributes
@@ -538,7 +538,6 @@ private struct HTMLText {
                     index = attributes.upperBound + 1; continue
                 }
                 onMetaAttributes?(open, string(min(open + Self.meta.count, scalars.count)..<scalars.count))
-                break scan
             }
             if starts(Self.comment, at: open) {
                 // `<!-->` and `<!--->` are empty comments; any other one ends at `-->` or `--!>`, or runs to the end of the page.
