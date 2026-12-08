@@ -20,6 +20,15 @@ module.exports=async function peekAcceptance({page,application,check,until,fixtu
   return candidates[0];
  });
 
+ const readPeekStatus=async()=>{
+  const main=await application.evaluate(()=>{
+   const h=global.__clipboardLineTest,win=h.getWindow(),st=h.state(),ps=h.getPeekState();
+   return{visible:win.isVisible(),focused:win.isFocused(),stateVisible:st.windowVisible,peeking:st.peeking,peek:ps};
+  });
+  const hovered=await page.evaluate(()=>[...document.querySelectorAll('.card:hover,.shelf-head:hover,.search-hud:hover,.search-summary:hover,.dialog:hover')].map(node=>node.className)).catch(()=>null);
+  return{...main,hovered};
+ };
+
  const makePngDataUrl=(label,fill)=>page.evaluate(({label,fill})=>{
   const canvas=document.createElement('canvas');
   canvas.width=320;
@@ -62,16 +71,18 @@ module.exports=async function peekAcceptance({page,application,check,until,fixtu
  };
 
  const prepareClosedWithFixture=async()=>{
-  await page.evaluate(()=>window.clipboardLine.command('hide'));
-  await until(
-   ()=>application.evaluate(()=>{
-    const h=global.__clipboardLineTest,win=h.getWindow(),st=h.state(),ps=h.getPeekState();
-    return!win.isVisible()&&!st.windowVisible&&!st.peeking&&!ps.active;
-   }),
-   Boolean
-  );
+  const visibleBefore=await application.evaluate(()=>global.__clipboardLineTest.getWindow().isVisible());
+  if(!visibleBefore){
+   await application.evaluate(()=>global.__clipboardLineTest.command('show'));
+   await until(readPeekStatus,value=>value.visible&&value.stateVisible);
+  }
   const backdrop=await safeBackdropPoint();
   await page.mouse.move(backdrop.x,backdrop.y);
+  await page.evaluate(()=>window.clipboardLine.command('hide'));
+  await until(
+   readPeekStatus,
+   value=>!value.visible&&!value.stateVisible&&!value.peeking&&!value.peek.active
+  );
   await fixtureCommand({action:'focus',target:'plain'});
   const focused=await until(fixtureState,value=>value.foreground===value.handle);
   return{backdrop,fixtureHandle:focused.handle};
@@ -96,11 +107,8 @@ module.exports=async function peekAcceptance({page,application,check,until,fixtu
   assert.equal((await fixtureCommand({action:'report'})).foreground,firstRun.fixtureHandle,'Foreground application must keep Windows activation during peek');
 
   await until(
-   ()=>application.evaluate(()=>{
-    const h=global.__clipboardLineTest,win=h.getWindow(),st=h.state(),ps=h.getPeekState();
-    return!win.isVisible()&&!st.windowVisible&&!st.peeking&&!ps.active;
-   }),
-   Boolean,
+   readPeekStatus,
+   value=>!value.visible&&!value.stateVisible&&!value.peeking&&!value.peek.active,
    10000
   );
   const elapsedMs=Date.now()-startedAt;
@@ -122,22 +130,16 @@ module.exports=async function peekAcceptance({page,application,check,until,fixtu
    Boolean
   );
   await page.mouse.move(cardCenter.x,cardCenter.y);
-  await until(()=>application.evaluate(()=>global.__clipboardLineTest.getPeekState().held===true),Boolean);
+  await until(readPeekStatus,value=>value.peek.held===true);
   await new Promise(resolve=>setTimeout(resolve,2800));
-  const heldAfterWindow=await application.evaluate(()=>{
-   const h=global.__clipboardLineTest,win=h.getWindow(),st=h.state(),ps=h.getPeekState();
-   return{visible:win.isVisible(),focused:win.isFocused(),stateVisible:st.windowVisible,peeking:st.peeking,peek:ps};
-  });
+  const heldAfterWindow=await readPeekStatus();
   assert.equal(heldAfterWindow.visible,true,'Hovering a peeking card must hold the shelf open past 2500 ms');
   assert.equal(heldAfterWindow.peeking,true);
   assert.equal(heldAfterWindow.peek.held,true);
   await page.mouse.move(hoverRun.backdrop.x,hoverRun.backdrop.y);
   await until(
-   ()=>application.evaluate(()=>{
-    const h=global.__clipboardLineTest,win=h.getWindow(),st=h.state(),ps=h.getPeekState();
-    return!win.isVisible()&&!st.windowVisible&&!st.peeking&&!ps.active;
-   }),
-   Boolean,
+   readPeekStatus,
+   value=>!value.visible&&!value.stateVisible&&!value.peeking&&!value.peek.active,
    8000
   );
   assert.equal((await fixtureCommand({action:'report'})).foreground,hoverRun.fixtureHandle);
