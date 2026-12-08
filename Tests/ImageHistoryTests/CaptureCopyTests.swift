@@ -114,21 +114,47 @@ import XCTest
 
     func testCaptureThatCannotBeCopiedSaysSo() throws {
         let f = try SyntheticFixture(); defer { f.cleanup() }
+        // No copy override: the real transfer refuses an image over the pixel
+        // limit before it writes anything, so the user's clipboard is untouched.
+        let line = Line(defaults: f.defaults, inbox: f.inbox, now: { f.date }, breeze: false,
+            moveToTrash: fixtureTrash(f.folder), copyText: { _ in })
+        line.copiesNewCaptures = true
+        var reported = 0
+        line.onCaptureNotCopied = { reported += 1 }
+        try FileManager.default.createDirectory(at: f.inbox, withIntermediateDirectories: true)
+        let huge = f.inbox.appendingPathComponent("Huge.tiff")
+        try Self.tiff(width: 10_000, height: ImageMarkupRenderer.maximumPixelCount / 10_000 + 1).write(to: huge)
+        XCTAssertNotNil(line.hangCapture(huge), "The capture still hangs")
+        XCTAssertEqual(line.notice, L("The new screenshot was not copied"))
+        XCTAssertEqual(reported, 1, "The app is told so it can bring the notice into view")
+    }
+
+    func testNewCaptureLeavesAnOpenEditAlone() throws {
+        let f = try SyntheticFixture(); defer { f.cleanup() }
         var copied: [URL] = []
         let line = Line(defaults: f.defaults, inbox: f.inbox, now: { f.date }, breeze: false,
             moveToTrash: fixtureTrash(f.folder), copyImage: { copied.append($0) }, copyText: { _ in })
         line.copiesNewCaptures = true
-        line.onFlushPreview = { false } // an open edit that cannot be saved
+        var saves = 0
+        line.onFlushPreview = { saves += 1; return false } // an edit in progress, such as a crop being dragged
         var reported = 0
         line.onCaptureNotCopied = { reported += 1 }
-        XCTAssertNotNil(line.hangCapture(try f.image()), "The capture still hangs")
-        XCTAssertTrue(copied.isEmpty)
-        XCTAssertEqual(line.notice, L("The new screenshot was not copied"))
-        XCTAssertEqual(reported, 1, "The app is told so it can bring the notice into view")
-        line.onFlushPreview = { true }
         XCTAssertNotNil(line.hangCapture(try f.image()))
-        XCTAssertEqual(copied.count, 1)
-        XCTAssertEqual(reported, 1, "A successful copy does not report a failure")
+        XCTAssertEqual(copied.count, 1, "The new card is copied")
+        XCTAssertEqual(saves, 0, "A capture arriving in the background does not apply or save the open edit")
+        XCTAssertEqual(reported, 0)
+    }
+
+    /// A valid uncompressed 1-bit TIFF, so even a huge canvas is a small file of zeros.
+    private static func tiff(width: Int, height: Int) -> Data {
+        func short(_ value: Int) -> Data { Data([UInt8(value & 0xFF), UInt8(value >> 8)]) }
+        func long(_ value: Int) -> Data { short(value & 0xFFFF) + short(value >> 16) }
+        let pixels = (width + 7) / 8 * height, entries: [(tag: Int, type: Int, value: Int)] = [
+            (256, 4, width), (257, 4, height), (258, 3, 1), (259, 3, 1), (262, 3, 1),
+            (273, 4, 8 + 2 + 9 * 12 + 4), (277, 3, 1), (278, 4, height), (279, 4, pixels)]
+        var data = Data("II".utf8) + short(42) + long(8) + short(entries.count)
+        for entry in entries { data += short(entry.tag) + short(entry.type) + long(1) + (entry.type == 3 ? short(entry.value) + short(0) : long(entry.value)) }
+        return data + long(0) + Data(count: pixels)
     }
 
     func testSettingSurvivesRestart() throws {

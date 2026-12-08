@@ -656,6 +656,7 @@ enum HistoryTestRunner {
             ("testImageCopiedFromAnotherAppIsNotCopiedBackButAScreenshotIs", captureCopy.testImageCopiedFromAnotherAppIsNotCopiedBackButAScreenshotIs),
             ("testCaptureDuringDirectPasteKeepsOffTheClipboard", captureCopy.testCaptureDuringDirectPasteKeepsOffTheClipboard),
             ("testCaptureThatCannotBeCopiedSaysSo", captureCopy.testCaptureThatCannotBeCopiedSaysSo),
+            ("testNewCaptureLeavesAnOpenEditAlone", captureCopy.testNewCaptureLeavesAnOpenEditAlone),
             ("testSettingSurvivesRestart", captureCopy.testSettingSurvivesRestart),
             ("testPinnedClipboardSurvivesExpiryAndRestart", favorites.testPinnedClipboardSurvivesExpiryAndRestart),
             ("testExternalPinCreatesPrivateCopyAndPreservesOriginal", favorites.testExternalPinCreatesPrivateCopyAndPreservesOriginal),

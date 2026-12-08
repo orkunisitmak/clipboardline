@@ -91,9 +91,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var isPasting = false
     /// The target app reads the clipboard after the paste keystroke, so a
     /// new capture keeps off the clipboard for a moment after a direct paste.
-    private var pasteSettlesAt = Date.distantPast
+    /// System uptime, so moving the clock cannot stretch the settle time.
+    private var pasteSettlesAt: TimeInterval = 0
     private static let pasteSettleTime: TimeInterval = 1
-    private func pasteEnded() { isPasting = false; pasteSettlesAt = Date().addingTimeInterval(Self.pasteSettleTime) }
+    private func pasteEnded() { isPasting = false; pasteSettlesAt = ProcessInfo.processInfo.systemUptime + Self.pasteSettleTime }
     private(set) var preview: ImagePreview?
     private(set) var textPreview: TextPreview?
     private(set) var linkPreview: LinkPreview?
@@ -510,7 +511,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     /// A new screenshot lifts off from where it was taken and flies to its
     /// place on the line. Without a known capture area it simply drops in.
     private func hangCapture(_ url: URL, fromClipboard: Bool = false) {
-        let copies = !fromClipboard && !isPasting && Date() >= pasteSettlesAt
+        let copies = !fromClipboard && !isPasting && ProcessInfo.processInfo.systemUptime >= pasteSettlesAt
         guard line.presentation.shelves.contains(.images) else {
             line.hangCapture(url, copies: copies)
             return
@@ -559,7 +560,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         // the user's selection on a line that was already open.
         if !wasRevealed {
             line.selectFirstShelfItems(line.presentation.shelves)
-            if isRevealed && !ownsKeyboardFocus() && !isPasting {
+            // A line kept down for a copy that did not happen stays out of the
+            // way of typing: it waits for the pointer instead of taking focus.
+            if isRevealed && !ownsKeyboardFocus() && !isPasting && !pinned {
                 focusLine()
                 // Keep the timed peek until a browsing key is used. Enter or
                 // Space then promotes it to the normal keyboard session.

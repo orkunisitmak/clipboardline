@@ -969,10 +969,14 @@ final class Line: ObservableObject {
     /// folder. With copiesNewCaptures on, a still image is copied as well;
     /// recordings only hang. `copies` is false while another app may still
     /// be reading the clipboard for a direct paste. A copy that does not
-    /// happen, such as when an open edit cannot be saved first, says so.
+    /// happen, such as when the image cannot be read, says so.
     @discardableResult func hangCapture(_ url: URL, flying: Bool = false, copies: Bool = true) -> UUID? {
         guard let id = hang(url, flying: flying) else { return nil }
-        if copies, copiesNewCaptures, !isRecordingFile(url), !copy(id) { notice = L("The new screenshot was not copied"); onCaptureNotCopied() }
+        // A capture arriving in the background leaves an open edit alone: the new
+        // card is never the one being edited, so nothing needs saving first.
+        if copies, copiesNewCaptures, !isRecordingFile(url), !copyItems(items.filter { $0.id == id && !$0.falling }, savingEdits: false) {
+            notice = L("The new screenshot was not copied"); onCaptureNotCopied()
+        }
         return id
     }
 
@@ -1043,8 +1047,8 @@ final class Line: ObservableObject {
         copyItems(items.filter { $0.id == id && !$0.falling })
     }
 
-    @discardableResult func copyItems(_ images: [Pegged], to pasteboard: NSPasteboard? = nil) -> Bool {
-        guard onFlushPreview() else { return false }
+    @discardableResult func copyItems(_ images: [Pegged], to pasteboard: NSPasteboard? = nil, savingEdits: Bool = true) -> Bool {
+        guard !savingEdits || onFlushPreview() else { return false }
         let images = library == nil ? images : images.compactMap { snapshot in items.first { $0.id == snapshot.id && !$0.falling } }
         guard !images.isEmpty else { return false }
         if let copyImageOverride, pasteboard == nil { images.forEach { copyImageOverride($0.url) } }
