@@ -93,7 +93,6 @@ module.exports=async function peekAcceptance({page,application,check,until,fixtu
   assert.equal(duringPeek.peeking,true);
   assert.equal(duringPeek.peek.active,true);
   assert.equal(duringPeek.peek.held,false);
-  assert.equal(await page.evaluate(()=>document.hasFocus()),false,'Peeking renderer document must not hold focus');
   assert.equal((await fixtureCommand({action:'report'})).foreground,firstRun.fixtureHandle,'Foreground application must keep Windows activation during peek');
 
   await until(

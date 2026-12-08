@@ -275,8 +275,10 @@ import XCTest
 
     func testCapturedImagePeekRespectsSettingKeepsNonActivatingPanelRetractsAfterDelayAndStaysOpenDuringDrag() throws {
         _ = NSApplication.shared
-        let f = try SyntheticFixture(); defer { f.cleanup() }
-        let store = try LibraryStore(defaults: f.defaults, inbox: f.inbox, now: { f.date })
+        let quietFixture = try SyntheticFixture(); defer { quietFixture.cleanup() }
+        let quietStore = try LibraryStore(defaults: quietFixture.defaults, inbox: quietFixture.inbox, now: { quietFixture.date })
+        let peekFixture = try SyntheticFixture(); defer { peekFixture.cleanup() }
+        let peekStore = try LibraryStore(defaults: peekFixture.defaults, inbox: peekFixture.inbox, now: { peekFixture.date })
         let wasPeekingEnabled = AppDelegate.peeksAtNew
         let wasDragging = GrabView.isDragging
         defer {
@@ -284,8 +286,8 @@ import XCTest
             AppDelegate.peeksAtNew = wasPeekingEnabled
         }
 
-        let quietLine = Line(defaults: f.defaults, inbox: f.inbox, now: { f.date }, breeze: false,
-                             copyImage: { _ in }, copyText: { _ in }, library: store)
+        let quietLine = Line(defaults: quietFixture.defaults, inbox: quietFixture.inbox, now: { quietFixture.date }, breeze: false,
+                             copyImage: { _ in }, copyText: { _ in }, library: quietStore)
         quietLine.setPresentation(.images, requestFocus: false)
         let quietApp = AppDelegate(line: quietLine, watchesFiles: false, ownsKeyboardFocus: { true })
         let quietPanel = quietApp.installShelfPanel(reduceMotion: { true })
@@ -296,14 +298,14 @@ import XCTest
             quietPanel.contentView = nil
         }
         AppDelegate.peeksAtNew = false
-        quietApp.hangCapture(try f.image(owned: false))
+        quietApp.hangCapture(try quietFixture.image(owned: false))
         XCTAssertEqual(quietLine.liveCount, 1)
         XCTAssertFalse(quietApp.isRevealed, "New captures must stay hidden when When something new hangs is off")
         XCTAssertFalse(quietPanel.isVisible)
 
         AppDelegate.peeksAtNew = true
-        let peekLine = Line(defaults: f.defaults, inbox: f.inbox, now: { f.date }, breeze: false,
-                            copyImage: { _ in }, copyText: { _ in }, library: store)
+        let peekLine = Line(defaults: peekFixture.defaults, inbox: peekFixture.inbox, now: { peekFixture.date }, breeze: false,
+                            copyImage: { _ in }, copyText: { _ in }, library: peekStore)
         peekLine.setPresentation(.images, requestFocus: false)
         let app = AppDelegate(line: peekLine, watchesFiles: false, ownsKeyboardFocus: { true })
         let panel = app.installShelfPanel(reduceMotion: { true })
@@ -317,7 +319,7 @@ import XCTest
 
         let wasActive = NSApp.isActive
         let beforeCapture = Date()
-        app.hangCapture(try f.image(owned: false))
+        app.hangCapture(try peekFixture.image(owned: false))
         XCTAssertEqual(peekLine.liveCount, 1)
         XCTAssertTrue(app.isRevealed)
         XCTAssertTrue(peekLine.revealed)
