@@ -93,13 +93,13 @@
         "id": "dotless-i-search",
         "behavior": "Shelf and Library text search treat I, İ, i and ı as the same letter, so Işık is found by typing ışık, isik or ISIK. Only search does this: tag and folder names keep their own identity, so kır and kir stay two names.",
         "macos": "String.searchFolded folds ı to i and is used for the search index and the query; tags and folders keep libraryFolded. LibraryStoreTests.testSearchMatchesTurkishDotlessIAndRefoldsOlderRows and testDotlessITagAndFolderNamesStayDistinct cover it, and an index written the old way is re-folded in the background at launch.",
-        "windows": "The renderer's searchFold maps ı to i after fold and is used only by matches and relevance, so title and tag order keep the plain fold; shelf-render.test.cjs covers both, and tag and folder names are compared by the model's own name rules."
+        "windows": "The renderer's searchFold maps ı to i after fold and is used only by matches, so title and tag order keep the plain fold; shelf-render.test.cjs covers both, and tag and folder names are compared by the model's own name rules."
       },
       {
         "id": "search-sort",
-        "behavior": "Starting a Library search while the sort is Newest first switches the sort to Best match, and clearing the search while it is Best match returns it to Newest first, so matches by meaning are ranked by relevance.",
-        "macos": "LibraryModel.applyPendingSearch switches the query sort between newest and relevance when the search starts or is cleared; LibraryNativeTests.testClosingDuringSearchDebounceRestoresQueryAndFailedDraftBlocksSuspension covers it.",
-        "windows": "syncSearchSort() in renderer.js makes the same switch before each Library render; library-ui.test.cjs checks the sort select while typing and clearing a search."
+        "behavior": "Starting a Library search while the sort is Newest first switches the sort to Best match, and clearing the search while it is Best match returns it to Newest first. Best match keeps literal text and OCR matches newest first; when images match by meaning, the literal matches come first, newest first, and the remaining images follow in the model's order.",
+        "macos": "LibraryModel.applyPendingSearch switches the query sort between newest and relevance when the search starts or is cleared, and LibrarySQL builds the Best match ORDER BY (LibraryStore.swift); LibraryNativeTests.testClosingDuringSearchDebounceRestoresQueryAndFailedDraftBlocksSuspension and ImageSearchTests cover them.",
+        "windows": "syncSearchSort() in renderer.js makes the same switch before each Library render and before the focus is chosen when the Library opens with a search already typed; libraryItems() orders Best match by literal match, then the image search rank, then newest first. library-ui.test.cjs checks the sort select and the result order while typing and clearing a search, with and without images matched by meaning."
       },
       {
         "id": "link-title-charset",

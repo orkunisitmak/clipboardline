@@ -83,7 +83,9 @@ selection of pinned and unpinned items to pin all of them, and to unpin only
 when every selected item is already pinned; the Library keyboard contract executes
 this on both platforms with an image, a text and a link selected.
 `search-sort` requires starting a Library search on Newest first to switch the
-sort to Best match, and clearing it to switch back.
+sort to Best match, and clearing it to switch back. Best match is the Mac order
+on both platforms: literal matches newest first, then images matched by meaning
+in the model's order; Windows no longer reorders text matches by a title score.
 `subfolder-title` requires the Library title of a subfolder to list every
 ancestor, outermost first (`Parent / Child`, `Parent / Middle / Child`), so
 same-named subfolders of different parents can be told apart.
