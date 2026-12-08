@@ -139,13 +139,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     /// ordered out once its short native fade has completed.
     private var isPresent = false
     /// Whether the line is shown.
-    private var isRevealed = false
-    private var pointerFocus = false
+    private(set) var isRevealed = false
+    private(set) var pointerFocus = false
     /// Opened on purpose with the shortcut or the menu: it stays down until
     /// the cursor has visited it and left, or the shortcut is pressed again.
     private var pinned = false
     /// A new screenshot shows itself for a moment, then tucks away.
-    private var peekUntil = Date.distantPast
+    private(set) var peekUntil = Date.distantPast
     private var hotZoneSince: Date?
     /// After a click in the menu bar the line stays up there hidden until the
     /// pointer leaves the menu bar, so it does not come back over a menu.
@@ -168,6 +168,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         set { UserDefaults.standard.set(!newValue, forKey: "menuBarRevealOff") }
     }
 
+    /// How long a newly captured item stays open during a peek.
+    static let peekDuration: TimeInterval = 2.5
+
     /// Something new hanging shows itself for a moment. Off, it hangs
     /// quietly and waits for you to bring the line down.
     static var peeksAtNew: Bool {
@@ -175,12 +178,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         set { UserDefaults.standard.set(!newValue, forKey: "quietHang") }
     }
 
-    func applicationDidFinishLaunching(_ notification: Notification) {
-        EditingMenu.install(onSettings: { [weak self] in self?.showSettings() })
-        if startupError != nil { setUpStatusItem(); DispatchQueue.main.async { [weak self] in self?.showStartupFailure() }; return }
+    @discardableResult
+    func installShelfPanel(reduceMotion: @escaping () -> Bool = { NSWorkspace.shared.accessibilityDisplayShouldReduceMotion }) -> LinePanel {
+        if let existing = panel { return existing }
         let host = ShelfHostingView(rootView: LineView(line: line))
         host.sizingOptions = []
-        panel = LinePanel(content: host)
+        let panel = LinePanel(content: host, reduceMotion: reduceMotion)
         panel.onBeforeMouseKeyFocus = { [weak self] in self?.capturePasteTarget() }
         panel.searchEditorTarget = { [weak line] in
             guard let line, let shelf = line.searchEditingShelf else { return nil }
@@ -210,6 +213,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             guard let self, self.line.keyboardBindings.action(for: event, in: .line) == .commandPalette else { return false }
             self.showCommands(origin: .line); return true
         }
+        self.panel = panel
+        return panel
+    }
+
+    func applicationDidFinishLaunching(_ notification: Notification) {
+        EditingMenu.install(onSettings: { [weak self] in self?.showSettings() })
+        if startupError != nil { setUpStatusItem(); DispatchQueue.main.async { [weak self] in self?.showStartupFailure() }; return }
+        installShelfPanel()
         line.onSettingsRequested = { [weak self] in self?.showSettings() }
         line.onFlushPreview = { [weak self] in
             guard let self else { return true }
@@ -490,7 +501,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         updateCapacity()
         wanted = true
         refresh()
-        if Self.peeksAtNew { reveal(peekFor: 2.5) }
+        if Self.peeksAtNew { reveal(peekFor: Self.peekDuration) }
     }
     private var visibleCount: Int {
         (line.presentation.shelves.contains(.images) ? line.liveCount : 0)
@@ -502,7 +513,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     /// A new screenshot lifts off from where it was taken and flies to its
     /// place on the line. Without a known capture area it simply drops in.
-    private func hangCapture(_ url: URL) {
+    func hangCapture(_ url: URL) {
         guard line.presentation.shelves.contains(.images) else {
             line.hang(url)
             return
@@ -630,7 +641,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         setRevealed(true)
     }
 
-    private func setRevealed(_ on: Bool, restoreApplication: Bool = true) {
+    func setRevealed(_ on: Bool, restoreApplication: Bool = true) {
         guard on != isRevealed else { return }
         let start = ProcessInfo.processInfo.systemUptime
         defer { recordShelfPresentation(on ? "visibility.open" : "visibility.close", since: start) }
@@ -720,7 +731,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         mouseTimer = timer
     }
 
-    private func stopMouseTracking() {
+    func stopMouseTracking() {
         mouseTimer?.invalidate()
         mouseTimer = nil
         panel.ignoresMouseEvents = true
@@ -769,7 +780,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
     }
     /// How long the cursor is away before the line tucks back up.
-    private static let retractDelay: TimeInterval = 0.5
+    static let retractDelay: TimeInterval = 0.5
 
     private func tick() {
         if !isRevealed && (settingsController?.window?.isVisible == true || libraryController?.window?.isVisible == true) { hotZoneSince = nil; return }
@@ -805,18 +816,22 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         var zone = panel.frame
         if let screen = panel.screen { zone.size.height = screen.frame.maxY - zone.minY }
         let inside = NSMouseInRect(mouse, zone, false)
-        if inside && pinned { pinned = false }
+        stepRevealLifecycle(now: now, pointerInside: inside)
+    }
 
+    /// Runs the hover/drag hold and delayed auto-retract policy once an open shelf has settled.
+    func stepRevealLifecycle(now: Date = Date(), pointerInside: Bool, restoreApplication: Bool = true) {
+        if pointerInside && pinned { pinned = false }
         let busy = pinned || GrabView.isDragging || GrabView.isShowingMenu || line.pressedID != nil || now < peekUntil
             || (panel.isKeyWindow && !pointerFocus) || previewWindow != nil || pinFolderPicker != nil || tagPicker != nil || nameAndPinPicker != nil || commandPalette != nil || shortcutRecorder != nil || ToggleShortcutRecorder.shared.isRecording || operationBusy
-        if inside || busy {
+        if pointerInside || busy {
             awaySince = nil
         } else {
             let since = awaySince ?? now
             awaySince = since
             if now.timeIntervalSince(since) >= Self.retractDelay {
                 awaySince = nil
-                setRevealed(false)
+                setRevealed(false, restoreApplication: restoreApplication)
             }
         }
     }
