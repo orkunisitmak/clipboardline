@@ -143,7 +143,8 @@ cannot be imported from a watched folder.
 default. With it on, a new still screenshot or watched-folder image also lands on the clipboard
 as if its card had been copied; clipboard arrivals and recordings never copy themselves, and a
 capture during a direct paste or within one second after it only hangs, so the target app still
-pastes what was chosen. Its evidence is `CaptureCopyTests` on macOS and `capture-copy.test.cjs`
+pastes what was chosen. A capture never applies or saves an open edit, and something copied after
+it arrived stays on the clipboard. Its evidence is `CaptureCopyTests` on macOS and `capture-copy.test.cjs`
 on Windows.
 
 System screenshots reach the Images shelf by default on both platforms. macOS follows the
