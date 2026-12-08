@@ -83,3 +83,38 @@ test('an earlier capture whose shelves open last does not replace a later copied
   assert.equal(await copy(third,thirdTurn),true,'a later capture that was not copied does not hold back an earlier one');
   assert.deepEqual(written,[[second.id],[third.id]]);
 }));
+
+test('an earlier capture waits for a later copy that is still reading the clipboard back, then stays off it',()=>fixture(async s=>{
+  s.modify('setSettings',{patch:{copyNewCaptures:true}});
+  const order=captureOrder(),clipboard=[];let readBack;
+  const held=new Promise(resolve=>{readBack=resolve;});
+  // Like writeClipboard: the clipboard changes first, the call resolves after the read-back.
+  const write=async selected=>{clipboard.push(selected[0].id);if(clipboard.length===1)await held;};
+  const copy=(item,turn)=>copyNewCapture({settings:s.data.settings,item,items:s.data.items,write,order,turn,warn:()=>{}});
+  const first=s.insert('image',png),firstTurn=order.arrive();
+  const second=s.insert('image',Buffer.concat([png,Buffer.from([1])])),secondTurn=order.arrive();
+  const later=copy(second,secondTurn);
+  await new Promise(setImmediate);
+  assert.deepEqual(clipboard,[second.id]);
+  const earlier=copy(first,firstTurn);
+  await new Promise(setImmediate);
+  assert.deepEqual(clipboard,[second.id],'the earlier capture must not write while the later one reads back');
+  readBack();
+  assert.equal(await later,true);
+  assert.equal(await earlier,false);
+  assert.deepEqual(clipboard,[second.id]);
+}));
+
+test('a later copy that fails does not hold back an earlier capture queued behind it',()=>fixture(async s=>{
+  s.modify('setSettings',{patch:{copyNewCaptures:true}});
+  const order=captureOrder(),clipboard=[],notices=[];
+  const write=async selected=>{if(clipboard.length===0&&selected[0].id===second.id){clipboard.push('failed');throw new Error('busy');}clipboard.push(selected[0].id);};
+  const first=s.insert('image',png),firstTurn=order.arrive();
+  const second=s.insert('image',Buffer.concat([png,Buffer.from([1])])),secondTurn=order.arrive();
+  const copy=(item,turn)=>copyNewCapture({settings:s.data.settings,item,items:s.data.items,write,order,turn,warn:()=>{},failed:text=>notices.push(text)});
+  const [later,earlier]=await Promise.all([copy(second,secondTurn),copy(first,firstTurn)]);
+  assert.equal(later,false);
+  assert.equal(earlier,true);
+  assert.deepEqual(clipboard,['failed',first.id]);
+  assert.deepEqual(notices,['The new screenshot was not copied']);
+}));

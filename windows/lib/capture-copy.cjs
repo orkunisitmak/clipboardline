@@ -8,17 +8,33 @@
 const PASTE_SETTLE_MS=1000;
 // Captures copy after their shelves open, and an earlier capture's opening can
 // finish last. Each capture takes a turn when it arrives; once a later one has
-// been copied, an earlier one no longer replaces it on the clipboard.
+// been copied, an earlier one no longer replaces it on the clipboard. The copies
+// themselves run one at a time, because a clipboard write resolves only after it
+// reads the clipboard back, and another copy could slip in during that read.
 function captureOrder(){
-  let arrived=0,copied=0;
-  return {arrive:()=>++arrived,superseded:turn=>Number.isInteger(turn)&&turn<copied,copied:turn=>{if(Number.isInteger(turn)&&turn>copied)copied=turn;}};
+  let arrived=0,copied=0,queue=Promise.resolve();
+  return {
+    arrive:()=>++arrived,
+    superseded:turn=>Number.isInteger(turn)&&turn<copied,
+    copied:turn=>{if(Number.isInteger(turn)&&turn>copied)copied=turn;},
+    serialize(task){const run=queue.then(task,task);queue=run.catch(()=>{});return run;}
+  };
 }
 function copiesNewCapture(settings,item,items,pasting=false){
   return settings?.copyNewCaptures===true&&!pasting&&item?.kind==='image'&&!item.recording&&!item.trashedAt&&Array.isArray(items)&&items.includes(item);
 }
 async function copyNewCapture({settings,item,items,write,pasting=false,order=null,turn=null,warn=console.warn,failed=()=>{}}){
-  if(!copiesNewCapture(settings,item,items,pasting)||order?.superseded(turn))return false;
-  try{await write([item]);order?.copied(turn);return true;}
-  catch(error){warn('New capture copy error:',error?.message||error);await failed('The new screenshot was not copied');return false;}
+  const eligible=()=>copiesNewCapture(settings,item,items,pasting)&&!order?.superseded(turn);
+  if(!eligible())return false;
+  // Checked again once its turn to write comes: a later capture may have been copied meanwhile.
+  // The notice waits outside the queue, so a slow notice never holds up the next copy.
+  const attempt=async()=>{
+    if(!eligible())return 'skipped';
+    try{await write([item]);order?.copied(turn);return 'copied';}
+    catch(error){warn('New capture copy error:',error?.message||error);return 'failed';}
+  };
+  const outcome=await(order?order.serialize(attempt):attempt());
+  if(outcome==='failed')await failed('The new screenshot was not copied');
+  return outcome==='copied';
 }
 module.exports={captureOrder,copiesNewCapture,copyNewCapture,PASTE_SETTLE_MS};
