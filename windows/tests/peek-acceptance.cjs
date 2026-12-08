@@ -1,11 +1,29 @@
 'use strict';
 const assert=require('node:assert/strict');
+const path=require('node:path');
+const {execFileSync}=require('node:child_process');
+const {windowsEnvironment}=require('../lib/windows-environment.cjs');
 
 module.exports=async function peekAcceptance({page,application,check,until,fixtureCommand,fixtureState}){
  const initial=await page.evaluate(()=>window.clipboardLine.state());
  const previousSettings={captureImages:initial.settings.captureImages,openAfterScreenshot:initial.settings.openAfterScreenshot};
  const createdIds=[];
  let restoredStartDrag=null,restoredIgnoreMouseEvents=null;
+
+ const movePhysicalPointer=async point=>{
+  const screenPoint=await application.evaluate(({screen},pt)=>{
+   const bounds=global.__clipboardLineTest.getWindow().getBounds();
+   return screen.dipToScreenPoint({x:Math.round(bounds.x+pt.x),y:Math.round(bounds.y+pt.y)});
+  },point);
+  const ps=path.join(process.env.SystemRoot,'System32','WindowsPowerShell','v1.0','powershell.exe');
+  const script=`Add-Type -MemberDefinition '[DllImport("user32.dll")] public static extern bool SetCursorPos(int x,int y);' -Name Win32Cursor -Namespace ClipBoardLineTest; [void][ClipBoardLineTest.Win32Cursor]::SetCursorPos(${Math.round(screenPoint.x)},${Math.round(screenPoint.y)})`;
+  execFileSync(ps,['-NoProfile','-NonInteractive','-ExecutionPolicy','Bypass','-EncodedCommand',Buffer.from(script,'utf16le').toString('base64')],{windowsHide:true,env:windowsEnvironment()});
+ };
+
+ const movePointer=async point=>{
+  await movePhysicalPointer(point);
+  await page.mouse.move(point.x,point.y);
+ };
 
  const safeBackdropPoint=()=>page.evaluate(()=>{
   const targetSelector='.card,.shelf-head,.search-hud,.search-summary,.dialog';
@@ -77,7 +95,7 @@ module.exports=async function peekAcceptance({page,application,check,until,fixtu
    await until(readPeekStatus,value=>value.visible&&value.stateVisible);
   }
   const backdrop=await safeBackdropPoint();
-  await page.mouse.move(backdrop.x,backdrop.y);
+  await movePointer(backdrop);
   await page.evaluate(()=>window.clipboardLine.command('hide'));
   await until(
    readPeekStatus,
@@ -95,15 +113,12 @@ module.exports=async function peekAcceptance({page,application,check,until,fixtu
   const firstRun=await prepareClosedWithFixture();
   const startedAt=Date.now();
   await capturePngFromClipboard('PEEK_1_'+(startedAt%100000),'#cde9ff');
-  const duringPeek=await application.evaluate(()=>{
-   const h=global.__clipboardLineTest,win=h.getWindow(),st=h.state(),ps=h.getPeekState();
-   return{visible:win.isVisible(),focused:win.isFocused(),stateVisible:st.windowVisible,peeking:st.peeking,peek:ps};
-  });
-  assert.equal(duringPeek.visible,true);
+  const duringPeek=await readPeekStatus();
+  assert.equal(duringPeek.visible,true,JSON.stringify(duringPeek));
   assert.equal(duringPeek.focused,false,'Peeking shelf must open with showInactive without stealing window focus');
-  assert.equal(duringPeek.peeking,true);
-  assert.equal(duringPeek.peek.active,true);
-  assert.equal(duringPeek.peek.held,false);
+  assert.equal(duringPeek.peeking,true,JSON.stringify(duringPeek));
+  assert.equal(duringPeek.peek.active,true,JSON.stringify(duringPeek));
+  assert.equal(duringPeek.peek.held,false,JSON.stringify(duringPeek));
   assert.equal((await fixtureCommand({action:'report'})).foreground,firstRun.fixtureHandle,'Foreground application must keep Windows activation during peek');
 
   await until(
@@ -129,14 +144,14 @@ module.exports=async function peekAcceptance({page,application,check,until,fixtu
    },hoverItemId),
    Boolean
   );
-  await page.mouse.move(cardCenter.x,cardCenter.y);
+  await movePointer(cardCenter);
   await until(readPeekStatus,value=>value.peek.held===true);
   await new Promise(resolve=>setTimeout(resolve,2800));
   const heldAfterWindow=await readPeekStatus();
   assert.equal(heldAfterWindow.visible,true,'Hovering a peeking card must hold the shelf open past 2500 ms');
   assert.equal(heldAfterWindow.peeking,true);
   assert.equal(heldAfterWindow.peek.held,true);
-  await page.mouse.move(hoverRun.backdrop.x,hoverRun.backdrop.y);
+  await movePointer(hoverRun.backdrop);
   await until(
    readPeekStatus,
    value=>!value.visible&&!value.stateVisible&&!value.peeking&&!value.peek.active,
@@ -177,7 +192,8 @@ module.exports=async function peekAcceptance({page,application,check,until,fixtu
    value=>value.calls.length===1&&!value.peeking&&!value.peek.active
   );
   assert.equal(imageDragState.calls[0].iconReady,true);
-  assert.ok(imageDragState.calls[0].files.some(file=>file.includes(imageDragId)),JSON.stringify(imageDragState.calls));
+  const expectedMediaPath=await application.evaluate((_electron,id)=>global.__clipboardLineTest.store.mediaPath(id),imageDragId);
+  assert.ok(imageDragState.calls[0].files.includes(expectedMediaPath),JSON.stringify({expectedMediaPath,calls:imageDragState.calls}));
   await new Promise(resolve=>setTimeout(resolve,2800));
   const afterImageDragDelay=await application.evaluate(()=>{
    const h=global.__clipboardLineTest;
