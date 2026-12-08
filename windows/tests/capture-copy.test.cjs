@@ -118,3 +118,38 @@ test('a later copy that fails does not hold back an earlier capture queued behin
   assert.deepEqual(clipboard,['failed',first.id]);
   assert.deepEqual(notices,['The new screenshot was not copied']);
 }));
+
+test('a paste that starts while a capture copy waits its turn keeps the clipboard',()=>fixture(async s=>{
+  s.modify('setSettings',{patch:{copyNewCaptures:true}});
+  const order=captureOrder(),clipboard=[];let pasting=false,readBack;
+  const held=new Promise(resolve=>{readBack=resolve;});
+  const write=async selected=>{clipboard.push(selected[0].id);if(clipboard.length===1)await held;};
+  const copy=(item,turn)=>copyNewCapture({settings:s.data.settings,item,items:s.data.items,write,order,turn,pasting:()=>pasting,warn:()=>{}});
+  const first=s.insert('image',png),firstTurn=order.arrive();
+  const second=s.insert('image',Buffer.concat([png,Buffer.from([1])])),secondTurn=order.arrive();
+  const earlier=copy(first,firstTurn);
+  await new Promise(setImmediate);
+  const later=copy(second,secondTurn);
+  pasting=true;readBack();
+  assert.equal(await earlier,true);
+  assert.equal(await later,false,'the paste started before this copy got its turn');
+  assert.deepEqual(clipboard,[first.id]);
+}));
+
+test('a copy the user makes after a capture arrives is not replaced by that capture',()=>fixture(async s=>{
+  s.modify('setSettings',{patch:{copyNewCaptures:true}});
+  const order=captureOrder(),written=[],notices=[];let changed=true;
+  const write=async selected=>{written.push(selected[0].id);};
+  const copy=item=>copyNewCapture({settings:s.data.settings,item,items:s.data.items,write,order,turn:order.arrive(),clipboardChanged:async()=>changed,warn:()=>{},failed:text=>notices.push(text)});
+  const first=s.insert('image',png);
+  assert.equal(await copy(first),false);
+  assert.deepEqual(written,[]);
+  assert.deepEqual(notices,[],'keeping the user\'s own copy is not a failure');
+  changed=false;
+  const second=s.insert('image',Buffer.concat([png,Buffer.from([1])]));
+  assert.equal(await copy(second),true);
+  const third=s.insert('image',Buffer.concat([png,Buffer.from([2])]));
+  const unknown=await copyNewCapture({settings:s.data.settings,item:third,items:s.data.items,write,order,turn:order.arrive(),clipboardChanged:async()=>{throw new Error('monitor unavailable');},warn:()=>{}});
+  assert.equal(unknown,true,'an unknown clipboard state does not hold the copy back');
+  assert.deepEqual(written,[second.id,third.id]);
+}));

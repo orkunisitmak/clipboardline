@@ -4,7 +4,10 @@
 // Recordings and text files only hang; an item removed before the copy is left alone.
 // A direct paste writes the clipboard and sends Ctrl+V; the target app reads the
 // clipboard after that keystroke, so a capture arriving during a paste or within
-// PASTE_SETTLE_MS after it hangs without replacing what is being pasted.
+// PASTE_SETTLE_MS after it hangs without replacing what is being pasted. `pasting`
+// may be a function, so a paste that starts while a copy waits is seen as well.
+// `clipboardChanged` reports whether something else (the user, another app or a
+// direct paste) wrote the clipboard after the capture arrived; that choice wins.
 const PASTE_SETTLE_MS=1000;
 // Captures copy after their shelves open, and an earlier capture's opening can
 // finish last. Each capture takes a turn when it arrives; once a later one has
@@ -23,13 +26,16 @@ function captureOrder(){
 function copiesNewCapture(settings,item,items,pasting=false){
   return settings?.copyNewCaptures===true&&!pasting&&item?.kind==='image'&&!item.recording&&!item.trashedAt&&Array.isArray(items)&&items.includes(item);
 }
-async function copyNewCapture({settings,item,items,write,pasting=false,order=null,turn=null,warn=console.warn,failed=()=>{}}){
-  const eligible=()=>copiesNewCapture(settings,item,items,pasting)&&!order?.superseded(turn);
+async function copyNewCapture({settings,item,items,write,pasting=false,clipboardChanged=()=>false,order=null,turn=null,warn=console.warn,failed=()=>{}}){
+  const eligible=()=>copiesNewCapture(settings,item,items,typeof pasting==='function'?pasting():pasting)&&!order?.superseded(turn);
   if(!eligible())return false;
   // Checked again once its turn to write comes: a later capture may have been copied meanwhile.
   // The notice waits outside the queue, so a slow notice never holds up the next copy.
   const attempt=async()=>{
     if(!eligible())return 'skipped';
+    // An unknown clipboard state does not hold the copy back.
+    let changed=false;try{changed=await clipboardChanged();}catch{}
+    if(changed||!eligible())return 'skipped';
     try{await write([item]);order?.copied(turn);return 'copied';}
     catch(error){warn('New capture copy error:',error?.message||error);return 'failed';}
   };
