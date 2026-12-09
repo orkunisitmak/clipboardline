@@ -630,6 +630,7 @@ enum HistoryTestRunner {
             ("testPanelHeightKeepsBothRowsInsideVisibleScreen", dual.testPanelHeightKeepsBothRowsInsideVisibleScreen),
             ("testImageMenuPlacesMoveToTrashBelowShowInFinderAndBeforeSeparator", dual.testImageMenuPlacesMoveToTrashBelowShowInFinderAndBeforeSeparator),
             ("testImageMenuMoveToTrashFocusesShelfPreservesMultiSelectionAndTrashesPinnedAndUnpinned", dual.testImageMenuMoveToTrashFocusesShelfPreservesMultiSelectionAndTrashesPinnedAndUnpinned),
+            ("testImageMenuMoveToTrashIgnoresStaleCardWithoutTrashingCurrentSelection", dual.testImageMenuMoveToTrashIgnoresStaleCardWithoutTrashingCurrentSelection),
             ("testImageMenuMoveToTrashOnUnselectedCardReplacesSelectionAndHandlesLegacyAppCopies", dual.testImageMenuMoveToTrashOnUnselectedCardReplacesSelectionAndHandlesLegacyAppCopies),
             ("testTextMenuMoveToTrashActsOnTheWholeSelectionAndSelectsOutsideCard", dual.testTextMenuMoveToTrashActsOnTheWholeSelectionAndSelectsOutsideCard),
 

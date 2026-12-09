@@ -124,8 +124,8 @@ struct TextGrabArea: NSViewRepresentable {
             menu.addItem(ClosureMenuItem(L("Name and pin…")) { line.requestNameAndPin(id, on: .texts) })
             menu.addItem(ClosureMenuItem(L("Preview")) { line.onTextPreviewRequested?(id) })
             menu.addItem(ClosureMenuItem(L("Move to Trash…")) {
+                guard texts.select(id, preservingSelection: true, width: line.viewportWidth) else { return }
                 line.focusShelf(.texts)
-                texts.select(id, preservingSelection: true, width: line.viewportWidth)
                 line.onTrashRequested?()
             })
             return menu

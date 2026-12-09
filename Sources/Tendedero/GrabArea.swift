@@ -78,8 +78,8 @@ struct GrabArea: NSViewRepresentable {
             }
             menu.addItem(ClosureMenuItem(L("Show in Finder")) { line.reveal(id) })
             menu.addItem(ClosureMenuItem(L("Move to Trash…")) {
+                guard line.select(id, preservingSelection: true) else { return }
                 line.focusShelf(.images)
-                line.select(id, preservingSelection: true)
                 line.onTrashRequested?()
             })
             let inInbox = line.isInInbox(id)

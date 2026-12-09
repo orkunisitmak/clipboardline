@@ -647,9 +647,10 @@ final class Line: ObservableObject {
         selectionAnchor = nil
     }
 
-    func select(_ id: UUID, toggle: Bool = false, extending: Bool = false, preservingSelection: Bool = false) {
+    @discardableResult
+    func select(_ id: UUID, toggle: Bool = false, extending: Bool = false, preservingSelection: Bool = false) -> Bool {
         let visible = displayItems
-        guard let target = visible.firstIndex(where: { $0.id == id && !$0.falling }) else { return }
+        guard let target = visible.firstIndex(where: { $0.id == id && !$0.falling }) else { return false }
         if extending, let anchor = selectionAnchor,
            let start = visible.firstIndex(where: { $0.id == anchor && !$0.falling }) {
             selectedIDs = Set(visible[min(start, target)...max(start, target)].filter { !$0.falling }.map(\.id))
@@ -663,6 +664,7 @@ final class Line: ObservableObject {
         focusedID = id
         if extending || toggle { selecting = true }
         keepVisible(index: target)
+        return true
     }
 
     func selectAll() {

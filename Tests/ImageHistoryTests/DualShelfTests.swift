@@ -430,11 +430,12 @@ final class DualShelfTests: HistoryTestCase {
             line.focusShelf(.texts, requestFocus: false)
             var requestedShelf: Shelf?
             var requestedSnapshot: Line.TrashSelection?
+            var confirm = false
             line.onTrashRequested = {
                 requestedShelf = line.activeShelf
                 let snapshot = line.trashSelectionSnapshot()
                 requestedSnapshot = snapshot
-                line.trashSelection(snapshot, confirmed: true)
+                line.trashSelection(snapshot, confirmed: confirm)
             }
             let selectedImage = try XCTUnwrap(line.items.first { $0.id == shown[1] }), view = GrabView()
             GrabArea(item: selectedImage, line: line).configure(view)
@@ -442,8 +443,38 @@ final class DualShelfTests: HistoryTestCase {
             _ = item.target?.perform(item.action, with: item)
             XCTAssertEqual(requestedShelf, .images)
             XCTAssertEqual(Set(requestedSnapshot?.images.map(\.id) ?? []), Set(shown[0...1]), "only the two selected images, not the third")
+            XCTAssertEqual(line.displayItems.map(\.id), shown, "cancelling keeps every item on the shelf")
+            XCTAssertTrue(try store.query(LibraryQuery(scope: .trash)).isEmpty)
+            confirm = true
+            _ = item.target?.perform(item.action, with: item)
             XCTAssertEqual(line.displayItems.map(\.id), [shown[2]])
             XCTAssertEqual(Set(try store.query(LibraryQuery(scope: .trash)).map(\.id)), Set(shown[0...1]), "pinned and unpinned selected images move to Library Trash")
+        }
+    }
+    @MainActor func testImageMenuMoveToTrashIgnoresStaleCardWithoutTrashingCurrentSelection() throws {
+        try fixture { f in
+            let store = try LibraryStore(defaults: f.defaults, inbox: f.inbox, now: { f.date })
+            let line = Line(defaults: f.defaults, inbox: f.inbox, now: { f.date }, breeze: false, copyImage: { _ in }, copyText: { _ in }, library: store)
+            for _ in 0..<2 { _ = line.hang(try f.image(owned: true), quietly: true) }
+            line.texts.add("Synthetic note")
+            line.setPresentation(.both, requestFocus: false)
+            let shown = line.displayItems.map(\.id)
+            let targetImage = try XCTUnwrap(line.items.first { $0.id == shown[0] }), view = GrabView()
+            GrabArea(item: targetImage, line: line).configure(view)
+            let menu = view.menuProvider()
+            let item = try XCTUnwrap(menu.items.first { $0.title == L("Move to Trash…") })
+            // Another card is selected and active shelf is texts; then the menu's target leaves the shelf before click.
+            line.select(shown[1])
+            line.focusShelf(.texts, requestFocus: false)
+            try store.removeFromShelf([shown[0]])
+            var trashRequests = 0
+            line.onTrashRequested = { trashRequests += 1 }
+            _ = item.target?.perform(item.action, with: item)
+            XCTAssertEqual(trashRequests, 0, "stale card must not trigger a trash request for the current selection")
+            XCTAssertEqual(line.activeShelf, .texts)
+            XCTAssertEqual(line.selectedIDs, [shown[1]])
+            XCTAssertEqual(line.displayItems.map(\.id), [shown[1]])
+            XCTAssertEqual(try store.query(LibraryQuery(scope: .trash)).map(\.id), [shown[0]], "selected image must stay out of Trash")
         }
     }
     @MainActor func testImageMenuMoveToTrashOnUnselectedCardReplacesSelectionAndHandlesLegacyAppCopies() throws {
