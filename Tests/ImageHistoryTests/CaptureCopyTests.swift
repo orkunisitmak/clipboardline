@@ -148,6 +148,27 @@ import XCTest
         XCTAssertEqual(reported, 0)
     }
 
+    func testEditedCaptureReplacesItsCopyOnlyWhileThatCopyIsOnTheClipboard() throws {
+        let f = try SyntheticFixture(); defer { f.cleanup() }
+        var copied: [URL] = []
+        let line = Line(defaults: f.defaults, inbox: f.inbox, now: { f.date }, breeze: false,
+            moveToTrash: fixtureTrash(f.folder), copyImage: { copied.append($0) }, copyText: { _ in })
+        line.copiesNewCaptures = true
+        var changeCount = 5
+        line.pasteboardChangeCount = { changeCount }
+        let id = try XCTUnwrap(line.hangCapture(try f.image()))
+        let other = try XCTUnwrap(line.hang(try f.image()))
+        XCTAssertEqual(copied.count, 1)
+        line.recopyEditedCapture(id)
+        XCTAssertEqual(copied.count, 2, "A crop saved while the capture's copy is on the clipboard copies the edited image")
+        line.recopyEditedCapture(other)
+        XCTAssertEqual(copied.count, 2, "Only the capture that was copied")
+        changeCount = 6 // something else was copied
+        line.recopyEditedCapture(id)
+        XCTAssertEqual(copied.count, 2, "A later copy stays on the clipboard")
+        XCTAssertNil(line.notice)
+    }
+
     func testSettingSurvivesRestart() throws {
         let f = try SyntheticFixture(); defer { f.cleanup() }
         let line = f.line()

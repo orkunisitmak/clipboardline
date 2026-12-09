@@ -974,10 +974,32 @@ final class Line: ObservableObject {
         guard let id = hang(url, flying: flying) else { return nil }
         // A capture arriving in the background leaves an open edit alone: the new
         // card is never the one being edited, so nothing needs saving first.
-        if copies, copiesNewCaptures, !isRecordingFile(url), !copyItems(items.filter { $0.id == id && !$0.falling }, savingEdits: false) {
-            notice = L("The new screenshot was not copied"); onCaptureNotCopied()
+        if copies, copiesNewCaptures, !isRecordingFile(url) {
+            if copyItems(items.filter { $0.id == id && !$0.falling }, savingEdits: false) {
+                lastCaptureCopy = (id, pasteboardChangeCount())
+            } else {
+                notice = L("The new screenshot was not copied"); onCaptureNotCopied()
+            }
         }
         return id
+    }
+
+    /// The general pasteboard's change count; tests replace it.
+    var pasteboardChangeCount: () -> Int = { NSPasteboard.general.changeCount }
+    private var lastCaptureCopy: (id: UUID, changeCount: Int)?
+
+    /// A crop or markup saved on the capture that was just copied replaces
+    /// that copy with the edited image, as long as nothing else was copied
+    /// since. Called once the saved image is back on the line.
+    func recopyEditedCapture(_ id: UUID) {
+        guard copiesNewCaptures, let last = lastCaptureCopy, last.id == id,
+              pasteboardChangeCount() == last.changeCount else { return }
+        if copyItems(items.filter { $0.id == id && !$0.falling }, savingEdits: false) {
+            lastCaptureCopy = (id, pasteboardChangeCount())
+        } else {
+            lastCaptureCopy = nil
+            notice = L("The new screenshot was not copied"); onCaptureNotCopied()
+        }
     }
 
     /// The capture has reached the line: the real card takes over.

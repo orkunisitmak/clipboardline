@@ -43,4 +43,14 @@ async function copyNewCapture({settings,item,items,write,pasting=false,clipboard
   if(outcome==='failed')await failed('The new screenshot was not copied');
   return outcome==='copied';
 }
-module.exports={captureOrder,copiesNewCapture,copyNewCapture,PASTE_SETTLE_MS};
+// A capture opens in the crop editor and is copied before it is cropped. When an
+// edit to the last copied capture is saved while that copy is still on the
+// clipboard (same sequence), the edited image replaces it. Anything copied
+// since, a turned-off setting or a removed item leaves the clipboard alone.
+async function recopyEditedCapture({settings,item,items,last,current,write,warn=console.warn,failed=()=>{}}){
+  if(settings?.copyNewCaptures!==true||!last||last.id!==item?.id||!Number.isInteger(last.sequence)||current!==last.sequence)return false;
+  if(item.kind!=='image'||item.recording||item.trashedAt||!Array.isArray(items)||!items.includes(item))return false;
+  try{await write([item]);return true;}
+  catch(error){warn('Edited capture copy error:',error?.message||error);await failed('The new screenshot was not copied');return false;}
+}
+module.exports={captureOrder,copiesNewCapture,copyNewCapture,recopyEditedCapture,PASTE_SETTLE_MS};

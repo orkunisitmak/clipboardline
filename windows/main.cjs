@@ -23,7 +23,7 @@ const {MediaJobs,MAXIMUM_VIDEO_BYTES}=require('./lib/media.cjs');
 const {copyFiles,cancelFileCopies}=require('./lib/native-files.cjs');
 const {exportCopies}=require('./lib/export-copies.cjs');
 const {decodeTextFile}=require('./lib/text-file.cjs');
-const {captureOrder,copyNewCapture,PASTE_SETTLE_MS}=require('./lib/capture-copy.cjs');
+const {captureOrder,copyNewCapture,recopyEditedCapture,PASTE_SETTLE_MS}=require('./lib/capture-copy.cjs');
 const {FolderWatchers}=require('./lib/folder-watchers.cjs');
 const native = require('./lib/native.cjs');
 const {PasteTargetTracker}=require('./lib/paste-target.cjs');
@@ -239,16 +239,21 @@ async function captureNotCopied(text){if(!desiredVisible)await show('shelves');n
 // clipboard even when its shelves take longer than that to open.
 // The settle time runs on a monotonic clock, so moving the system clock cannot stretch it.
 function pastingNow(){return pastePromise!==null||performance.now()<pasteSettlesAt;}
-const captureTurns=captureOrder();let ownCaptureSequence=null;
+const captureTurns=captureOrder();let ownCaptureSequence=null,lastCaptureCopy=null;
 const clipboardSequenceNow=()=>Promise.resolve().then(()=>native.clipboardSequence()).catch(()=>null);
 // Taken when a capture arrives: whether a paste is in progress, its turn and the
 // clipboard sequence, so a copy the user makes while its shelves open is kept.
 function captureArrival(){return{pasting:pastingNow(),turn:captureTurns.arrive(),sequence:clipboardSequenceNow()};}
 function copyCapture(item,arrival){return copyNewCapture({settings:store.data.settings,item,items:store.data.items,
-  write:async items=>{await writeClipboard(items);ownCaptureSequence=await clipboardSequenceNow();},
+  write:async items=>{await writeClipboard(items);ownCaptureSequence=await clipboardSequenceNow();lastCaptureCopy={id:items[0].id,sequence:ownCaptureSequence};},
   pasting:()=>arrival.pasting||pastingNow(),order:captureTurns,turn:arrival.turn,failed:captureNotCopied,
   clipboardChanged:async()=>{const [then,now]=await Promise.all([arrival.sequence,clipboardSequenceNow()]);return then!==null&&now!==null&&now!==then&&now!==ownCaptureSequence;}})
   .catch(error=>{console.warn('New capture copy error:',error?.message||error);return false;});}
+// Saving a crop or markup on the capture that was just copied copies the edited image.
+async function recopyEdited(id){
+  const item=store.data.items.find(entry=>entry.id===id),last=lastCaptureCopy;if(!item||!last||last.id!==id)return;
+  await captureTurns.serialize(async()=>{if(await recopyEditedCapture({settings:store.data.settings,item,items:store.data.items,last,current:await clipboardSequenceNow(),write:writeClipboard,failed:text=>{void captureNotCopied(text);}})){ownCaptureSequence=await clipboardSequenceNow();lastCaptureCopy={id,sequence:ownCaptureSequence};}});
+}
 async function copy(payload,paste=false) {
   if(pastePromise)return pastePromise;
   const selected=store.selected(ids(payload.ids));
@@ -388,7 +393,7 @@ async function command(action,payload={}) {
   message='';let result;
   if(action==='beginShortcutRecording')startShortcutRecording(payload.token);
   else if(action==='endShortcutRecording'){if(typeof payload.token==='string')finishShortcutRecording(payload.token);}
-  else if(modelActions.has(action)){if(action==='saveImage'){if(typeof payload.dataUrl!=='string'||payload.dataUrl.length>90_000_000||!/^data:image\/png;base64,/i.test(payload.dataUrl))throw new Error('Invalid edited image');const comma=payload.dataUrl.indexOf(',');if(!withinPixelLimit(Buffer.from(payload.dataUrl.slice(comma+1,comma+1+65536),'base64'),80_000_000))throw new Error('Invalid edited image');const decoded=nativeImage.createFromDataURL(payload.dataUrl);if(decoded.isEmpty()||decoded.getSize().width*decoded.getSize().height>80_000_000)throw new Error('Invalid edited image');}result=store.modify(action,payload);if(action==='saveImage')queueOCR(payload.id);if(['saveImage','remove','delete','emptyTrash','trash','trashUndoably','undoTrash','restore','undo','cleanup','clearUnsavedHistory'].includes(action))refreshImageSearch();if(action==='remove'||action==='trash'||action==='trashUndoably'||action==='delete'||action==='emptyTrash'||action==='clearUnsavedHistory')viewEvent={removedIds:['clearUnsavedHistory','emptyTrash','trash','trashUndoably'].includes(action)||action==='delete'&&Array.isArray(result?.ids)?result.ids:payload.ids||[payload.id],serial:crypto.randomUUID()};}
+  else if(modelActions.has(action)){if(action==='saveImage'){if(typeof payload.dataUrl!=='string'||payload.dataUrl.length>90_000_000||!/^data:image\/png;base64,/i.test(payload.dataUrl))throw new Error('Invalid edited image');const comma=payload.dataUrl.indexOf(',');if(!withinPixelLimit(Buffer.from(payload.dataUrl.slice(comma+1,comma+1+65536),'base64'),80_000_000))throw new Error('Invalid edited image');const decoded=nativeImage.createFromDataURL(payload.dataUrl);if(decoded.isEmpty()||decoded.getSize().width*decoded.getSize().height>80_000_000)throw new Error('Invalid edited image');}result=store.modify(action,payload);if(action==='saveImage'){queueOCR(payload.id);void recopyEdited(payload.id).catch(error=>console.warn('Edited capture copy error:',error?.message||error));}if(['saveImage','remove','delete','emptyTrash','trash','trashUndoably','undoTrash','restore','undo','cleanup','clearUnsavedHistory'].includes(action))refreshImageSearch();if(action==='remove'||action==='trash'||action==='trashUndoably'||action==='delete'||action==='emptyTrash'||action==='clearUnsavedHistory')viewEvent={removedIds:['clearUnsavedHistory','emptyTrash','trash','trashUndoably'].includes(action)||action==='delete'&&Array.isArray(result?.ids)?result.ids:payload.ids||[payload.id],serial:crypto.randomUUID()};}
   else if(action==='show'||action==='search')await show('shelves',action==='search'?{search:true}:null);
   else if(action==='hide'){if(pastePromise){pasteGeneration++;cancelNativePaste();}await hide();}
   else if(action==='library'||action==='settings')await show(action);

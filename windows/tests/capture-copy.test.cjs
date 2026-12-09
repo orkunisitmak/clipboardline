@@ -6,7 +6,7 @@ const fs=require('node:fs');
 const os=require('node:os');
 const path=require('node:path');
 const {Store}=require('../lib/model.cjs');
-const {captureOrder,copyNewCapture,PASTE_SETTLE_MS}=require('../lib/capture-copy.cjs');
+const {captureOrder,copyNewCapture,recopyEditedCapture,PASTE_SETTLE_MS}=require('../lib/capture-copy.cjs');
 
 const png=Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVQIHWP4z8DwHwAFgAI/ScLbtAAAAABJRU5ErkJggg==','base64');
 function fixture(fn){const dir=fs.mkdtempSync(path.join(os.tmpdir(),'clipboardline-capture-copy-'));return Promise.resolve().then(()=>fn(new Store(dir,{clock:()=>1000}),dir)).finally(()=>fs.rmSync(dir,{recursive:true,force:true}));}
@@ -152,4 +152,24 @@ test('a copy the user makes after a capture arrives is not replaced by that capt
   const unknown=await copyNewCapture({settings:s.data.settings,item:third,items:s.data.items,write,order,turn:order.arrive(),clipboardChanged:async()=>{throw new Error('monitor unavailable');},warn:()=>{}});
   assert.equal(unknown,true,'an unknown clipboard state does not hold the copy back');
   assert.deepEqual(written,[second.id,third.id]);
+}));
+
+test('cropping the capture that was just copied copies the cropped image while that copy is still on the clipboard',()=>fixture(async s=>{
+  s.modify('setSettings',{patch:{copyNewCaptures:true}});
+  const written=[],notices=[],write=async selected=>{written.push(selected[0].id);};
+  const capture=s.insert('image',png),other=s.insert('image',Buffer.concat([png,Buffer.from([1])]));
+  const recopy=(item,last,current,extra={})=>recopyEditedCapture({settings:s.data.settings,item,items:s.data.items,last,current,write,warn:()=>{},failed:text=>notices.push(text),...extra});
+  const last={id:capture.id,sequence:7};
+  assert.equal(await recopy(capture,last,7),true);
+  assert.deepEqual(written,[capture.id]);
+  assert.equal(await recopy(capture,last,8),false,'something else was copied after the capture');
+  assert.equal(await recopy(other,last,7),false,'only the capture that was copied');
+  assert.equal(await recopy(capture,null,7),false,'nothing was copied automatically');
+  assert.equal(await recopy(capture,{id:capture.id,sequence:null},null),false,'an unknown clipboard state leaves it alone');
+  s.modify('setSettings',{patch:{copyNewCaptures:false}});
+  assert.equal(await recopy(capture,last,7),false,'the setting was turned off');
+  s.modify('setSettings',{patch:{copyNewCaptures:true}});
+  assert.equal(await recopy(capture,last,7,{write:async()=>{throw new Error('busy');}}),false);
+  assert.deepEqual(notices,['The new screenshot was not copied']);
+  assert.deepEqual(written,[capture.id]);
 }));

@@ -1209,6 +1209,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             do {
                 let saved = try store.saveImageMarkup(id, document: document)
                 if let source = saved.markupSourceURL, let rendered = saved.fileURL { image.updateMarkupSource(source, renderedURL: rendered) }
+                // After the line has reloaded the edited image.
+                DispatchQueue.main.async { [weak self] in self?.line.recopyEditedCapture(id) }
                 return true
             } catch { self.line.notice = error.localizedDescription; return false }
         }
