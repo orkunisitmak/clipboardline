@@ -628,6 +628,10 @@ enum HistoryTestRunner {
             ("testTextDragRefusesSymlinkWithoutOverwritingTarget", dual.testTextDragRefusesSymlinkWithoutOverwritingTarget),
             ("testBorderlessPreviewHasNoFooterAndCannotZoomBelowFit", dual.testBorderlessPreviewHasNoFooterAndCannotZoomBelowFit),
             ("testPanelHeightKeepsBothRowsInsideVisibleScreen", dual.testPanelHeightKeepsBothRowsInsideVisibleScreen),
+            ("testImageMenuPlacesMoveToTrashBelowShowInFinderAndBeforeSeparator", dual.testImageMenuPlacesMoveToTrashBelowShowInFinderAndBeforeSeparator),
+            ("testImageMenuMoveToTrashFocusesShelfPreservesMultiSelectionAndTrashesPinnedAndUnpinned", dual.testImageMenuMoveToTrashFocusesShelfPreservesMultiSelectionAndTrashesPinnedAndUnpinned),
+            ("testImageMenuMoveToTrashOnUnselectedCardReplacesSelectionAndHandlesLegacyAppCopies", dual.testImageMenuMoveToTrashOnUnselectedCardReplacesSelectionAndHandlesLegacyAppCopies),
+            ("testTextMenuMoveToTrashActsOnTheWholeSelectionAndSelectsOutsideCard", dual.testTextMenuMoveToTrashActsOnTheWholeSelectionAndSelectsOutsideCard),
 
             ("testDefaultAndInvalidRetention", tests.testDefaultAndInvalidRetention),
             ("testEveryRetentionChoicePersists", tests.testEveryRetentionChoicePersists),

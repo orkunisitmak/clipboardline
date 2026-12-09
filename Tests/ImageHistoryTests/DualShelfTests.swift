@@ -397,4 +397,98 @@ final class DualShelfTests: HistoryTestCase {
             XCTAssertEqual(line.texts.selectedIDs, selection)
         }
     }
+    @MainActor func testImageMenuPlacesMoveToTrashBelowShowInFinderAndBeforeSeparator() throws {
+        try fixture { f in
+            let store = try LibraryStore(defaults: f.defaults, inbox: f.inbox, now: { f.date })
+            let line = Line(defaults: f.defaults, inbox: f.inbox, now: { f.date }, breeze: false, copyImage: { _ in }, library: store)
+            let ownedID = try XCTUnwrap(line.hang(try f.image(owned: true), quietly: true))
+            let externalID = try XCTUnwrap(line.hang(try f.image(owned: false), quietly: true))
+            for id in [ownedID, externalID] {
+                let image = try XCTUnwrap(line.items.first { $0.id == id })
+                let view = GrabView()
+                GrabArea(item: image, line: line).configure(view)
+                let items = view.menuProvider().items
+                let showIndex = try XCTUnwrap(items.firstIndex { $0.title == L("Show in Finder") })
+                let trashIndex = try XCTUnwrap(items.firstIndex { $0.title == L("Move to Trash…") })
+                let separatorIndex = try XCTUnwrap(items.firstIndex { $0.isSeparatorItem })
+                XCTAssertEqual(trashIndex, showIndex + 1, "Move to Trash… must appear directly below Show in Finder")
+                XCTAssertLessThan(trashIndex, separatorIndex, "Move to Trash… must appear before the separator")
+            }
+        }
+    }
+    @MainActor func testImageMenuMoveToTrashFocusesShelfPreservesMultiSelectionAndTrashesPinnedAndUnpinned() throws {
+        try fixture { f in
+            let store = try LibraryStore(defaults: f.defaults, inbox: f.inbox, now: { f.date })
+            let line = Line(defaults: f.defaults, inbox: f.inbox, now: { f.date }, breeze: false, copyImage: { _ in }, copyText: { _ in }, library: store)
+            for _ in 0..<3 { _ = line.hang(try f.image(owned: true), quietly: true) }
+            line.texts.add("Synthetic note")
+            line.setPresentation(.both, requestFocus: false)
+            let shown = line.displayItems.map(\.id)
+            _ = try line.togglePin(shown[0])
+            // Select the first two images, then switch focus to texts before triggering the image menu.
+            line.select(shown[0]); line.select(shown[1], toggle: true)
+            line.focusShelf(.texts, requestFocus: false)
+            var requestedShelf: Shelf?
+            var requestedSnapshot: Line.TrashSelection?
+            line.onTrashRequested = {
+                requestedShelf = line.activeShelf
+                let snapshot = line.trashSelectionSnapshot()
+                requestedSnapshot = snapshot
+                line.trashSelection(snapshot, confirmed: true)
+            }
+            let selectedImage = try XCTUnwrap(line.items.first { $0.id == shown[1] }), view = GrabView()
+            GrabArea(item: selectedImage, line: line).configure(view)
+            let item = try XCTUnwrap(view.menuProvider().items.first { $0.title == L("Move to Trash…") })
+            _ = item.target?.perform(item.action, with: item)
+            XCTAssertEqual(requestedShelf, .images)
+            XCTAssertEqual(Set(requestedSnapshot?.images.map(\.id) ?? []), Set(shown[0...1]), "only the two selected images, not the third")
+            XCTAssertEqual(line.displayItems.map(\.id), [shown[2]])
+            XCTAssertEqual(Set(try store.query(LibraryQuery(scope: .trash)).map(\.id)), Set(shown[0...1]), "pinned and unpinned selected images move to Library Trash")
+        }
+    }
+    @MainActor func testImageMenuMoveToTrashOnUnselectedCardReplacesSelectionAndHandlesLegacyAppCopies() throws {
+        try fixture { f in
+            let line = f.line()
+            let ownedURL = try f.image(owned: true)
+            let externalURL = try f.image(owned: false)
+            let ownedID = try XCTUnwrap(line.hang(ownedURL, quietly: true))
+            let externalID = try XCTUnwrap(line.hang(externalURL, quietly: true))
+            line.select(externalID)
+            line.onTrashRequested = {
+                line.trashSelection(line.trashSelectionSnapshot(), confirmed: true)
+            }
+            let ownedImage = try XCTUnwrap(line.items.first { $0.id == ownedID }), view = GrabView()
+            GrabArea(item: ownedImage, line: line).configure(view)
+            let item = try XCTUnwrap(view.menuProvider().items.first { $0.title == L("Move to Trash…") })
+            _ = item.target?.perform(item.action, with: item)
+            XCTAssertEqual(line.displayItems.map(\.id), [externalID])
+            XCTAssertFalse(FileManager.default.fileExists(atPath: ownedURL.path), "app copy moved to Trash")
+            XCTAssertTrue(FileManager.default.fileExists(atPath: externalURL.path), "unselected external original untouched")
+            let trashed = (try? FileManager.default.contentsOfDirectory(atPath: f.folder.appendingPathComponent(".test-trash").path)) ?? []
+            XCTAssertEqual(trashed.count, 1)
+        }
+    }
+    @MainActor func testTextMenuMoveToTrashActsOnTheWholeSelectionAndSelectsOutsideCard() throws {
+        try fixture { f in
+            let store = try LibraryStore(defaults: f.defaults, inbox: f.inbox, now: { f.date })
+            let line = Line(defaults: f.defaults, inbox: f.inbox, now: { f.date }, breeze: false, copyImage: { _ in }, copyText: { _ in }, library: store)
+            for i in 0..<3 { line.texts.add("Synthetic \(i)") }
+            line.setPresentation(.texts, requestFocus: false)
+            let shown = line.texts.displayEntries.map(\.id)
+            line.texts.select(shown[0], width: line.viewportWidth); line.texts.select(shown[1], toggle: true, width: line.viewportWidth)
+            var trashed: [UUID] = []
+            line.onTrashRequested = { trashed = line.texts.selectedEntries.map(\.id) }
+            let selectedEntry = line.texts.displayEntries[1], view = GrabView()
+            TextGrabArea(entry: selectedEntry, line: line, texts: line.texts).configure(view)
+            let item = try XCTUnwrap(view.menuProvider().items.first { $0.title == L("Move to Trash…") })
+            _ = item.target?.perform(item.action, with: item)
+            XCTAssertEqual(Set(trashed), Set(shown[0...1]))
+            XCTAssertEqual(line.texts.focusedID, shown[1])
+            let outsideEntry = line.texts.displayEntries[2]
+            TextGrabArea(entry: outsideEntry, line: line, texts: line.texts).configure(view)
+            let outsideItem = try XCTUnwrap(view.menuProvider().items.first { $0.title == L("Move to Trash…") })
+            _ = outsideItem.target?.perform(outsideItem.action, with: outsideItem)
+            XCTAssertEqual(trashed, [shown[2]])
+        }
+    }
 }

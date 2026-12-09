@@ -88,7 +88,7 @@ struct TextGrabArea: NSViewRepresentable {
     let texts: TextHistory
     func makeNSView(context: Context) -> GrabView { let view = GrabView(); configure(view); return view }
     func updateNSView(_ view: GrabView, context: Context) { configure(view) }
-    private func configure(_ view: GrabView) {
+    func configure(_ view: GrabView) {
         let id = entry.id
         view.selectionMode = texts.selecting
         view.appCopy = true; view.allowsMove = false
@@ -125,7 +125,7 @@ struct TextGrabArea: NSViewRepresentable {
             menu.addItem(ClosureMenuItem(L("Preview")) { line.onTextPreviewRequested?(id) })
             menu.addItem(ClosureMenuItem(L("Move to Trash…")) {
                 line.focusShelf(.texts)
-                if !texts.selectedIDs.contains(id) { texts.select(id, width: line.viewportWidth) }
+                texts.select(id, preservingSelection: true, width: line.viewportWidth)
                 line.onTrashRequested?()
             })
             return menu
