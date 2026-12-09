@@ -961,9 +961,9 @@ final class Line: ObservableObject {
         return item.id
     }
 
-    /// Runs after `notice` says a new capture was not copied, so the app can
-    /// make sure the notice is seen.
-    var onCaptureNotCopied: () -> Void = {}
+    /// Runs with the message after `notice` says a capture was not copied, so
+    /// the app can make sure the notice is seen.
+    var onCaptureNotCopied: (String) -> Void = { _ in }
 
     /// Hangs a capture that just arrived from the screenshot or a watched
     /// folder. With copiesNewCaptures on, a still image is copied as well;
@@ -972,15 +972,7 @@ final class Line: ObservableObject {
     /// happen, such as when the image cannot be read, says so.
     @discardableResult func hangCapture(_ url: URL, flying: Bool = false, copies: Bool = true) -> UUID? {
         guard let id = hang(url, flying: flying) else { return nil }
-        // A capture arriving in the background leaves an open edit alone: the new
-        // card is never the one being edited, so nothing needs saving first.
-        if copies, copiesNewCaptures, !isRecordingFile(url) {
-            if copyItems(items.filter { $0.id == id && !$0.falling }, savingEdits: false) {
-                lastCaptureCopy = (id, pasteboardChangeCount())
-            } else {
-                notice = L("The new screenshot was not copied"); onCaptureNotCopied()
-            }
-        }
+        if copies, copiesNewCaptures, !isRecordingFile(url) { copyCapture(id, failure: L("The new screenshot was not copied")) }
         return id
     }
 
@@ -990,15 +982,23 @@ final class Line: ObservableObject {
 
     /// A crop or markup saved on the capture that was just copied replaces
     /// that copy with the edited image, as long as nothing else was copied
-    /// since. Called once the saved image is back on the line.
+    /// since. Called once the saved image is back on the line; a capture that
+    /// has left the line in the meantime is simply forgotten.
     func recopyEditedCapture(_ id: UUID) {
         guard copiesNewCaptures, let last = lastCaptureCopy, last.id == id,
               pasteboardChangeCount() == last.changeCount else { return }
+        guard items.contains(where: { $0.id == id && !$0.falling }) else { lastCaptureCopy = nil; return }
+        copyCapture(id, failure: L("The edited screenshot was not copied"))
+    }
+
+    /// A capture arriving in the background leaves an open edit alone: it is
+    /// never the card being edited, so nothing needs saving first.
+    private func copyCapture(_ id: UUID, failure: String) {
         if copyItems(items.filter { $0.id == id && !$0.falling }, savingEdits: false) {
             lastCaptureCopy = (id, pasteboardChangeCount())
         } else {
             lastCaptureCopy = nil
-            notice = L("The new screenshot was not copied"); onCaptureNotCopied()
+            notice = failure; onCaptureNotCopied(failure)
         }
     }
 

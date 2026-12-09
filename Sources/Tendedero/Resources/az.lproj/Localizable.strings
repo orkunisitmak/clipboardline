@@ -63,9 +63,10 @@
 "Folders" = "Qovluqlar";
 "General" = "Ümumi";
 "Handle screenshots" = "Ekran şəkillərini idarə et";
-"Copy new screenshots to the clipboard" = "Yeni ekran görüntülərini panoya kopyala";
-"The new screenshot was not copied" = "Yeni ekran görüntüsü panoya kopyalanmadı";
-"With Copy new screenshots to the clipboard on, new images here are copied too." = "Yeni ekran görüntülərini panoya kopyala açıqdırsa, buradakı yeni şəkillər də kopyalanır.";
+"Copy new screenshots to the clipboard" = "Yeni ekran şəkillərini mübadilə buferinə kopyala";
+"The new screenshot was not copied" = "Yeni ekran şəkli mübadilə buferinə kopyalanmadı";
+"The edited screenshot was not copied" = "Redaktə edilmiş ekran şəkli mübadilə buferinə kopyalanmadı";
+"With Copy new screenshots to the clipboard on, new images here are copied too." = "Yeni ekran şəkillərini mübadilə buferinə kopyala açıqdırsa, buradakı yeni şəkillər də kopyalanır.";
 "Hang copied images" = "Kopyalanmış şəkilləri as";
 "Hang copied text" = "Kopyalanmış mətni as";
 "Hide line" = "İpi gizlət";

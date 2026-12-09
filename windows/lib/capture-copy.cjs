@@ -48,9 +48,9 @@ async function copyNewCapture({settings,item,items,write,pasting=false,clipboard
 // clipboard (same sequence), the edited image replaces it. Anything copied
 // since, a turned-off setting or a removed item leaves the clipboard alone.
 async function recopyEditedCapture({settings,item,items,last,current,write,warn=console.warn,failed=()=>{}}){
-  if(settings?.copyNewCaptures!==true||!last||last.id!==item?.id||!Number.isInteger(last.sequence)||current!==last.sequence)return false;
-  if(item.kind!=='image'||item.recording||item.trashedAt||!Array.isArray(items)||!items.includes(item))return false;
+  if(!copiesNewCapture(settings,item,items)||!last||last.id!==item.id||!Number.isInteger(last.sequence)||current!==last.sequence)return false;
   try{await write([item]);return true;}
-  catch(error){warn('Edited capture copy error:',error?.message||error);await failed('The new screenshot was not copied');return false;}
+  // The unedited copy is still on the clipboard, so the notice says which one failed.
+  catch(error){warn('Edited capture copy error:',error?.message||error);await failed('The edited screenshot was not copied');return false;}
 }
 module.exports={captureOrder,copiesNewCapture,copyNewCapture,recopyEditedCapture,PASTE_SETTLE_MS};

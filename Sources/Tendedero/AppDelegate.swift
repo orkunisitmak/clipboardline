@@ -234,7 +234,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         line.onExportRequested = { [weak self] in self?.exportSelection() }
         line.onTrashRequested = { [weak self] in self?.trashSelection() }
         line.onImageTrashRequested = { [weak self] in self?.trashImages($0) }
-        line.onCaptureNotCopied = { [weak self] in self?.showCaptureNotCopied() }
+        line.onCaptureNotCopied = { [weak self] message in self?.showCaptureNotCopied(message) }
         line.onTextPreviewRequested = { [weak self] in self?.showTextPreview($0) }
         line.onTextTrashRequested = { [weak self] in self?.trashText($0) }
         line.onLinkPreviewRequested = { [weak self] in self?.showLinkPreview($0) }
@@ -528,8 +528,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     /// open preview or Library, and a tucked-away line comes down and stays
     /// until the pointer has visited it, even with the image shelf hidden.
     /// A line that is only peeking at the capture stays down the same way.
-    private func showCaptureNotCopied() {
-        reportActionStatus(L("The new screenshot was not copied"))
+    private func showCaptureNotCopied(_ message: String) {
+        reportActionStatus(message)
         guard !isRevealed else { reveal(pinned: true); return }
         keepOpen = true; wanted = true; panel.placeOnScreen(); updateCapacity(); refresh(); reveal(pinned: true)
     }

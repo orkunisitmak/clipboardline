@@ -121,7 +121,7 @@ import XCTest
             moveToTrash: fixtureTrash(f.folder), copyImage: { if fails { throw WriteFailed() }; copied.append($0) }, copyText: { _ in })
         line.copiesNewCaptures = true
         var reported = 0
-        line.onCaptureNotCopied = { reported += 1 }
+        line.onCaptureNotCopied = { _ in reported += 1 }
         XCTAssertNotNil(line.hangCapture(try f.image()), "The capture still hangs")
         XCTAssertTrue(copied.isEmpty)
         XCTAssertEqual(line.notice, L("The new screenshot was not copied"))
@@ -141,7 +141,7 @@ import XCTest
         var saves = 0
         line.onFlushPreview = { saves += 1; return false } // an edit in progress, such as a crop being dragged
         var reported = 0
-        line.onCaptureNotCopied = { reported += 1 }
+        line.onCaptureNotCopied = { _ in reported += 1 }
         XCTAssertNotNil(line.hangCapture(try f.image()))
         XCTAssertEqual(copied.count, 1, "The new card is copied")
         XCTAssertEqual(saves, 0, "A capture arriving in the background does not apply or save the open edit")
@@ -150,10 +150,12 @@ import XCTest
 
     func testEditedCaptureReplacesItsCopyOnlyWhileThatCopyIsOnTheClipboard() throws {
         let f = try SyntheticFixture(); defer { f.cleanup() }
-        var copied: [URL] = []
+        struct WriteFailed: Error {}
+        var copied: [URL] = [], fails = false, reports: [String] = []
         let line = Line(defaults: f.defaults, inbox: f.inbox, now: { f.date }, breeze: false,
-            moveToTrash: fixtureTrash(f.folder), copyImage: { copied.append($0) }, copyText: { _ in })
+            moveToTrash: fixtureTrash(f.folder), copyImage: { if fails { throw WriteFailed() }; copied.append($0) }, copyText: { _ in })
         line.copiesNewCaptures = true
+        line.onCaptureNotCopied = { reports.append($0) }
         var changeCount = 5
         line.pasteboardChangeCount = { changeCount }
         let id = try XCTUnwrap(line.hangCapture(try f.image()))
@@ -167,6 +169,20 @@ import XCTest
         line.recopyEditedCapture(id)
         XCTAssertEqual(copied.count, 2, "A later copy stays on the clipboard")
         XCTAssertNil(line.notice)
+
+        let edited = try XCTUnwrap(line.hangCapture(try f.image()))
+        fails = true
+        line.recopyEditedCapture(edited)
+        XCTAssertEqual(line.notice, L("The edited screenshot was not copied"), "The unedited copy is still on the clipboard")
+        XCTAssertEqual(reports, [L("The edited screenshot was not copied")])
+
+        fails = false
+        let removed = try XCTUnwrap(line.hangCapture(try f.image()))
+        line.notice = nil
+        line.drop(removed, quietly: true)
+        line.recopyEditedCapture(removed)
+        XCTAssertNil(line.notice, "A capture that left the line is not reported as a failed copy")
+        XCTAssertEqual(reports.count, 1)
     }
 
     func testSettingSurvivesRestart() throws {

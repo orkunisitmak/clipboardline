@@ -170,6 +170,8 @@ test('cropping the capture that was just copied copies the cropped image while t
   assert.equal(await recopy(capture,last,7),false,'the setting was turned off');
   s.modify('setSettings',{patch:{copyNewCaptures:true}});
   assert.equal(await recopy(capture,last,7,{write:async()=>{throw new Error('busy');}}),false);
-  assert.deepEqual(notices,['The new screenshot was not copied']);
+  assert.deepEqual(notices,['The edited screenshot was not copied'],'the unedited copy is still on the clipboard');
   assert.deepEqual(written,[capture.id]);
+  s.modify('trash',{ids:[capture.id]});
+  assert.equal(await recopy(capture,last,7),false,'a capture moved to Trash is left alone');
 }));
