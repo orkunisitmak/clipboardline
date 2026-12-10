@@ -529,6 +529,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     /// until the pointer has visited it, even with the image shelf hidden.
     /// A line that is only peeking at the capture stays down the same way.
     private func showCaptureNotCopied(_ message: String) {
+        // An older text or link notice would otherwise be shown in its place.
+        line.texts.notice = nil; line.links.notice = nil
         reportActionStatus(message)
         guard !isRevealed else { reveal(pinned: true); return }
         keepOpen = true; wanted = true; panel.placeOnScreen(); updateCapacity(); refresh(); reveal(pinned: true)

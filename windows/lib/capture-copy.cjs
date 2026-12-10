@@ -26,8 +26,9 @@ function captureOrder(){
 function copiesNewCapture(settings,item,items,pasting=false){
   return settings?.copyNewCaptures===true&&!pasting&&item?.kind==='image'&&!item.recording&&!item.trashedAt&&Array.isArray(items)&&items.includes(item);
 }
+// `settings` may also be a function, so a copy waiting its turn sees the setting turned off.
 async function copyNewCapture({settings,item,items,write,pasting=false,clipboardChanged=()=>false,order=null,turn=null,warn=console.warn,failed=()=>{}}){
-  const eligible=()=>copiesNewCapture(settings,item,items,typeof pasting==='function'?pasting():pasting)&&!order?.superseded(turn);
+  const eligible=()=>copiesNewCapture(typeof settings==='function'?settings():settings,item,items,typeof pasting==='function'?pasting():pasting)&&!order?.superseded(turn);
   if(!eligible())return false;
   // Checked again once its turn to write comes: a later capture may have been copied meanwhile.
   // The notice waits outside the queue, so a slow notice never holds up the next copy.
@@ -48,7 +49,8 @@ async function copyNewCapture({settings,item,items,write,pasting=false,clipboard
 // clipboard (same sequence), the edited image replaces it. Anything copied
 // since, a turned-off setting or a removed item leaves the clipboard alone.
 async function recopyEditedCapture({settings,item,items,last,current,write,warn=console.warn,failed=()=>{}}){
-  if(!copiesNewCapture(settings,item,items)||!last||last.id!==item.id||!Number.isInteger(last.sequence)||current!==last.sequence)return false;
+  // A capture taken off the shelf (kept in the Library) is forgotten, like one in Trash.
+  if(!copiesNewCapture(settings,item,items)||item.hiddenFromShelf||!last||last.id!==item.id||!Number.isInteger(last.sequence)||current!==last.sequence)return false;
   try{await write([item]);return true;}
   // The unedited copy is still on the clipboard, so the notice says which one failed.
   catch(error){warn('Edited capture copy error:',error?.message||error);await failed('The edited screenshot was not copied');return false;}

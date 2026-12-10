@@ -128,7 +128,7 @@ function trusted(event) {
 }
 function rememberNormalBounds(){if(window&&view!=='shelves'&&!applyingBounds&&!window.isMinimized()){normalBounds=window.getNormalBounds();normalMaximized=window.isMaximized();}}
 function fitNormalBounds(area){const width=Math.min(area.width,normalBounds?.width||1180),height=Math.min(area.height,normalBounds?.height||800);return{width,height,x:Math.min(area.x+area.width-width,Math.max(area.x,normalBounds?.x??Math.round(area.x+(area.width-width)/2))),y:Math.min(area.y+area.height-height,Math.max(area.y,normalBounds?.y??Math.round(area.y+(area.height-height)/2)))};}
-async function show(next='shelves',event=null) {
+async function show(next='shelves',event=null,{focus=true}={}) {
   cancelRecordingTrims();
   const reveal=shelfRevealPatch(store.data.settings,next,event);if(reveal)store.modify('setSettings',{patch:reveal});
   if(pastePromise){pasteGeneration++;cancelNativePaste();}
@@ -155,7 +155,8 @@ async function show(next='shelves',event=null) {
     if(animate)await shelfMotion.request('prepare',{hidden:!window.isVisible()});else await shelfMotion.request('reset');
     if(generation!==visibilityGeneration)return;
     try{window.setIgnoreMouseEvents(false);}catch{}
-    window.show();window.focus();windowBounds.shown(window);broadcast({surfaceOnly:true});
+    // A notice opens the shelves without taking keyboard focus from the app in use.
+    if(focus){window.show();window.focus();}else window.showInactive();windowBounds.shown(window);broadcast({surfaceOnly:true});
     // Commands can await the settled pixels, but the window and keyboard are
     // available immediately. A concurrent toggle can cancel this animation.
     if(animate)await shelfMotion.request('open');
@@ -216,8 +217,12 @@ async function enrich(id,{refresh=false}={}) {
   }catch(error){if(refresh&&current())throw new Error('Link preview could not be refreshed: '+error.message);}
   finally{if(pending.get(id)===generation)pending.delete(id);}
 }
+// Every clipboard write by the app is counted and forgets the last capture copy, so a
+// card copied right after a capture is never recorded as that capture's copy.
+let appClipboardWrites=0;
 async function writeClipboard(selected) {
   if(!selected.length)throw new Error('Select an item first');
+  appClipboardWrites++;lastCaptureCopy=null;
   const images=selected.filter(item=>item.kind==='image');
   const values=selected.filter(item=>item.kind!=='image').map(item=>item.kind==='link'?item.url:item.text);
   if(images.some(item=>item.recording)){
@@ -234,7 +239,7 @@ async function writeClipboard(selected) {
   ownFingerprint=(await clipboardContent())?.fingerprint||'';store.markCopied(selected.filter(item=>store.data.items.includes(item)).map(item=>item.id));
 }
 // A failed copy must not go unseen, or the old clipboard gets pasted by mistake: open the shelves first.
-async function captureNotCopied(text){if(!desiredVisible)await show('shelves');notify(text);}
+async function captureNotCopied(text){if(!desiredVisible)await show('shelves',null,{focus:false});notify(text);}
 // A capture that arrived during a direct paste or its settle time stays off the
 // clipboard even when its shelves take longer than that to open.
 // The settle time runs on a monotonic clock, so moving the system clock cannot stretch it.
@@ -254,16 +259,27 @@ async function ownClipboardSequence(){
     if(bytes.equals(copyMarker)&&await clipboardSequenceNow()===before)return before;}}catch{}
   return null;
 }
-async function writeCaptureCopy(items){await writeClipboard(items);const sequence=await ownClipboardSequence();if(sequence!==null)ownCaptureSequence=sequence;lastCaptureCopy=sequence===null?null:{id:items[0].id,sequence};}
-function copyCapture(item,arrival){return copyNewCapture({settings:store.data.settings,item,items:store.data.items,
+async function writeCaptureCopy(items){
+  // A failed write leaves the earlier record, so a later save can still re-copy.
+  const writes=appClipboardWrites,previous=lastCaptureCopy;
+  try{await writeClipboard(items);}catch(error){if(appClipboardWrites===writes+1)lastCaptureCopy=previous;throw error;}
+  const sequence=await ownClipboardSequence();
+  if(sequence===null||appClipboardWrites!==writes+1)return;
+  ownCaptureSequence=sequence;lastCaptureCopy={id:items[0].id,sequence};
+}
+function copyCapture(item,arrival){return copyNewCapture({settings:()=>store.data.settings,item,items:store.data.items,
   write:writeCaptureCopy,
   pasting:()=>arrival.pasting||pastingNow(),order:captureTurns,turn:arrival.turn,failed:captureNotCopied,
   clipboardChanged:async()=>{const [then,now]=await Promise.all([arrival.sequence,clipboardSequenceNow()]);return then!==null&&now!==null&&now!==then&&now!==ownCaptureSequence;}})
   .catch(error=>{console.warn('New capture copy error:',error?.message||error);return false;});}
 // Saving a crop or markup on the capture that was just copied copies the edited image.
 async function recopyEdited(id){
-  const item=store.data.items.find(entry=>entry.id===id),last=lastCaptureCopy;if(!item||!last||last.id!==id)return;
-  await captureTurns.serialize(async()=>recopyEditedCapture({settings:store.data.settings,item,items:store.data.items,last,current:await clipboardSequenceNow(),write:writeCaptureCopy,failed:text=>{void captureNotCopied(text);}}));
+  if(lastCaptureCopy?.id!==id)return;
+  // Read again when its turn comes: an earlier re-copy may have moved the record on.
+  await captureTurns.serialize(async()=>{
+    const item=store.data.items.find(entry=>entry.id===id),last=lastCaptureCopy;if(!item||last?.id!==id)return false;
+    return recopyEditedCapture({settings:store.data.settings,item,items:store.data.items,last,current:await clipboardSequenceNow(),write:writeCaptureCopy,failed:text=>{void captureNotCopied(text);}});
+  });
 }
 async function copy(payload,paste=false) {
   if(pastePromise)return pastePromise;

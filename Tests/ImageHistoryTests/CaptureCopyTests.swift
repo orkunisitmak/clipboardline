@@ -177,12 +177,21 @@ import XCTest
         XCTAssertEqual(reports, [L("The edited screenshot was not copied")])
 
         fails = false
+        line.notice = nil
+        let kept = try XCTUnwrap(line.hangCapture(try f.image()))
+        fails = true
+        XCTAssertNotNil(line.hangCapture(try f.image()), "A later capture whose copy fails")
+        fails = false
+        let before = copied.count
+        line.recopyEditedCapture(kept)
+        XCTAssertEqual(copied.count, before + 1, "The earlier capture's copy is still on the clipboard, so its edit is copied")
+
         let removed = try XCTUnwrap(line.hangCapture(try f.image()))
         line.notice = nil
         line.drop(removed, quietly: true)
         line.recopyEditedCapture(removed)
         XCTAssertNil(line.notice, "A capture that left the line is not reported as a failed copy")
-        XCTAssertEqual(reports.count, 1)
+        XCTAssertEqual(reports.count, 2, "Only the edit and the later capture reported a failed copy")
     }
 
     func testSettingSurvivesRestart() throws {

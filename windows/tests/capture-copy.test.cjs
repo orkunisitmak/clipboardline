@@ -175,3 +175,24 @@ test('cropping the capture that was just copied copies the cropped image while t
   s.modify('trash',{ids:[capture.id]});
   assert.equal(await recopy(capture,last,7),false,'a capture moved to Trash is left alone');
 }));
+
+test('a copy waiting its turn sees the setting turned off, and a capture taken off the shelf is not copied again',()=>fixture(async s=>{
+  s.modify('setSettings',{patch:{copyNewCaptures:true}});
+  const order=captureOrder(),written=[];let readBack;
+  const held=new Promise(resolve=>{readBack=resolve;});
+  const write=async selected=>{written.push(selected[0].id);if(written.length===1)await held;};
+  const first=s.insert('image',png),second=s.insert('image',Buffer.concat([png,Buffer.from([1])]));
+  const copy=(item,turn)=>copyNewCapture({settings:()=>s.data.settings,item,items:s.data.items,write,order,turn,warn:()=>{}});
+  const firstTurn=order.arrive(),secondTurn=order.arrive();
+  const earlier=copy(first,firstTurn);
+  await new Promise(setImmediate);
+  const later=copy(second,secondTurn);
+  s.modify('setSettings',{patch:{copyNewCaptures:false}});readBack();
+  assert.equal(await earlier,true);
+  assert.equal(await later,false,'turned off while it waited');
+  assert.deepEqual(written,[first.id]);
+  s.modify('setSettings',{patch:{copyNewCaptures:true}});
+  first.hiddenFromShelf=true;
+  assert.equal(await recopyEditedCapture({settings:s.data.settings,item:first,items:s.data.items,last:{id:first.id,sequence:3},current:3,write,warn:()=>{}}),false);
+  assert.deepEqual(written,[first.id]);
+}));

@@ -997,7 +997,8 @@ final class Line: ObservableObject {
         if copyItems(items.filter { $0.id == id && !$0.falling }, savingEdits: false) {
             lastCaptureCopy = (id, pasteboardChangeCount())
         } else {
-            lastCaptureCopy = nil
+            // An earlier capture's copy may still be on the clipboard; keep its
+            // record, since changeCount already guards against later copies.
             notice = failure; onCaptureNotCopied(failure)
         }
     }
