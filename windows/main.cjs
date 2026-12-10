@@ -217,12 +217,13 @@ async function enrich(id,{refresh=false}={}) {
   }catch(error){if(refresh&&current())throw new Error('Link preview could not be refreshed: '+error.message);}
   finally{if(pending.get(id)===generation)pending.delete(id);}
 }
-// Every clipboard write by the app is counted and forgets the last capture copy, so a
-// card copied right after a capture is never recorded as that capture's copy.
+// Every clipboard write by the app is counted as it starts, so a card copied right
+// after a capture is never recorded as that capture's copy, and a write that
+// succeeds forgets the last capture copy. A write that fails leaves the record.
 let appClipboardWrites=0;
-async function writeClipboard(selected) {
+async function writeClipboard(selected){appClipboardWrites++;await writeClipboardItems(selected);lastCaptureCopy=null;}
+async function writeClipboardItems(selected) {
   if(!selected.length)throw new Error('Select an item first');
-  appClipboardWrites++;lastCaptureCopy=null;
   const images=selected.filter(item=>item.kind==='image');
   const values=selected.filter(item=>item.kind!=='image').map(item=>item.kind==='link'?item.url:item.text);
   if(images.some(item=>item.recording)){
@@ -260,9 +261,7 @@ async function ownClipboardSequence(){
   return null;
 }
 async function writeCaptureCopy(items){
-  // A failed write leaves the earlier record, so a later save can still re-copy.
-  const writes=appClipboardWrites,previous=lastCaptureCopy;
-  try{await writeClipboard(items);}catch(error){if(appClipboardWrites===writes+1)lastCaptureCopy=previous;throw error;}
+  const writes=appClipboardWrites;await writeClipboard(items);
   const sequence=await ownClipboardSequence();
   if(sequence===null||appClipboardWrites!==writes+1)return;
   ownCaptureSequence=sequence;lastCaptureCopy={id:items[0].id,sequence};
