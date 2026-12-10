@@ -664,3 +664,13 @@ test('opening the Library while a search is already typed sorts by Best match an
  assert.match(f.main,/<option value="relevance" selected>/,'the sort switches to Best match on the first Library render');
  assert.ok(cards(f).length>0);assert.equal(focusedCard(f),cards(f)[0],'focus is on the first card shown');
 });
+
+test('a search cleared outside the Library does not keep the next Library search on Newest first',async()=>{
+ const f=fixture();await f.ready();for(const value of f.state.items)value.retainedAt=value.createdAt;f.api.emit({items:f.state.items});await f.ready();
+ await recent(f);await f.input('search-input','reference');await f.change('sort-filter','newest');
+ assert.match(f.main,/<option value="newest" selected>/,'a sort chosen by hand stays while the search is edited in the Library');
+ f.api.emit({view:'shelves'});await f.ready();
+ await f.key('KeyS',{shift:true});await f.input('search-input','reference');
+ f.api.emit({view:'library'});await f.ready();
+ assert.match(f.main,/<option value="relevance" selected>/,'the new search starts on Best match');
+});
