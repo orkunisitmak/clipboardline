@@ -971,8 +971,19 @@ final class Line: ObservableObject {
     /// be reading the clipboard for a direct paste. A copy that does not
     /// happen, such as when the image cannot be read, says so.
     @discardableResult func hangCapture(_ url: URL, flying: Bool = false, copies: Bool = true) -> UUID? {
-        guard let id = hang(url, flying: flying) else { return nil }
-        if copies, copiesNewCaptures, !isRecordingFile(url) { copyCapture(id, failure: L("The new screenshot was not copied")) }
+        let copiesThis = copies && copiesNewCaptures && !isRecordingFile(url)
+        let alreadyHanging = items.contains { $0.url == url && !$0.falling }
+        guard let id = hang(url, flying: flying) else {
+            // A capture that could not be read did not reach the clipboard either;
+            // a repeated event for a capture already on the line stays quiet.
+            if copiesThis, !alreadyHanging {
+                let message = L("The new screenshot was not copied")
+                if notice == nil { notice = message }
+                onCaptureNotCopied(message)
+            }
+            return nil
+        }
+        if copiesThis { copyCapture(id, failure: L("The new screenshot was not copied")) }
         return id
     }
 

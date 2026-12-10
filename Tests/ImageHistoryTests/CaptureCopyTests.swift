@@ -132,6 +132,30 @@ import XCTest
         XCTAssertEqual(reported, 1, "A successful copy does not report a failure")
     }
 
+    func testCaptureThatCannotBeReadSaysItWasNotCopied() throws {
+        let f = try SyntheticFixture(); defer { f.cleanup() }
+        var copied: [URL] = []
+        let line = Line(defaults: f.defaults, inbox: f.inbox, now: { f.date }, breeze: false,
+            moveToTrash: fixtureTrash(f.folder), copyImage: { copied.append($0) }, copyText: { _ in })
+        line.copiesNewCaptures = true
+        var reports: [String] = []
+        line.onCaptureNotCopied = { reports.append($0) }
+        try FileManager.default.createDirectory(at: f.inbox, withIntermediateDirectories: true)
+        let broken = f.inbox.appendingPathComponent("Broken.png")
+        try Data("not an image".utf8).write(to: broken)
+        XCTAssertNil(line.hangCapture(broken))
+        XCTAssertEqual(line.notice, L("The new screenshot was not copied"), "The old clipboard is not pasted unaware")
+        XCTAssertEqual(reports, [L("The new screenshot was not copied")])
+        let image = try f.image()
+        XCTAssertNotNil(line.hangCapture(image))
+        XCTAssertNil(line.hangCapture(image), "A repeated event for a capture on the line")
+        XCTAssertEqual(reports.count, 1, "stays quiet")
+        line.copiesNewCaptures = false
+        XCTAssertNil(line.hangCapture(broken))
+        XCTAssertEqual(reports.count, 1, "With the setting off nothing is reported")
+        XCTAssertEqual(copied.count, 1)
+    }
+
     func testNewCaptureLeavesAnOpenEditAlone() throws {
         let f = try SyntheticFixture(); defer { f.cleanup() }
         var copied: [URL] = []

@@ -273,8 +273,8 @@ function copyCapture(item,arrival){return copyNewCapture({settings:()=>store.dat
   .catch(error=>{console.warn('New capture copy error:',error?.message||error);return false;});}
 // Saving a crop or markup on the capture that was just copied copies the edited image.
 async function recopyEdited(id){
-  if(lastCaptureCopy?.id!==id)return;
-  // Read again when its turn comes: an earlier re-copy may have moved the record on.
+  // Checked when its turn comes, behind the capture's own copy if that is still
+  // writing, and after any earlier re-copy that moved the record on.
   await captureTurns.serialize(async()=>{
     const item=store.data.items.find(entry=>entry.id===id),last=lastCaptureCopy;if(!item||last?.id!==id)return false;
     return recopyEditedCapture({settings:store.data.settings,item,items:store.data.items,last,current:await clipboardSequenceNow(),write:writeCaptureCopy,failed:text=>{void captureNotCopied(text);}});

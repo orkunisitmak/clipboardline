@@ -532,7 +532,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         // An older text or link notice would otherwise be shown in its place.
         line.texts.notice = nil; line.links.notice = nil
         reportActionStatus(message)
-        guard !isRevealed else { reveal(pinned: true); return }
+        guard !isRevealed else { keepOpen = true; reveal(pinned: true); return }
         keepOpen = true; wanted = true; panel.placeOnScreen(); updateCapacity(); refresh(); reveal(pinned: true)
     }
 
