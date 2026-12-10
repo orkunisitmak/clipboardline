@@ -977,8 +977,9 @@ final class Line: ObservableObject {
             // A capture that could not be read did not reach the clipboard either;
             // a repeated event for a capture already on the line stays quiet.
             if copiesThis, !alreadyHanging {
-                let message = L("The new screenshot was not copied")
-                if notice == nil { notice = message }
+                // A more specific reason, such as a library that could not be saved, wins.
+                let message = notice ?? L("The new screenshot was not copied")
+                notice = message
                 onCaptureNotCopied(message)
             }
             return nil
