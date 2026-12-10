@@ -143,11 +143,14 @@ import XCTest
         try FileManager.default.createDirectory(at: f.inbox, withIntermediateDirectories: true)
         let broken = f.inbox.appendingPathComponent("Broken.png")
         try Data("not an image".utf8).write(to: broken)
+        line.notice = "An older notice"
         XCTAssertNil(line.hangCapture(broken))
         XCTAssertEqual(line.notice, L("The new screenshot was not copied"), "The old clipboard is not pasted unaware")
         XCTAssertEqual(reports, [L("The new screenshot was not copied")])
         let image = try f.image()
+        line.notice = "An older notice"
         XCTAssertNotNil(line.hangCapture(image))
+        XCTAssertEqual(line.notice, "An older notice", "A capture that hangs and copies leaves an unrelated notice")
         XCTAssertNil(line.hangCapture(image), "A repeated event for a capture on the line")
         XCTAssertEqual(reports.count, 1, "stays quiet")
         line.copiesNewCaptures = false

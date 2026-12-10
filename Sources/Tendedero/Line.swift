@@ -973,17 +973,23 @@ final class Line: ObservableObject {
     @discardableResult func hangCapture(_ url: URL, flying: Bool = false, copies: Bool = true) -> UUID? {
         let copiesThis = copies && copiesNewCaptures && !isRecordingFile(url)
         let alreadyHanging = items.contains { $0.url == url && !$0.falling }
+        // Only a notice set by this capture counts as its reason; an older one is kept.
+        let earlierNotice = notice
+        notice = nil
         guard let id = hang(url, flying: flying) else {
+            let reason = notice
+            if reason == nil { notice = earlierNotice }
             // A capture that could not be read did not reach the clipboard either;
             // a repeated event for a capture already on the line stays quiet.
             if copiesThis, !alreadyHanging {
-                // A more specific reason, such as a library that could not be saved, wins.
-                let message = notice ?? L("The new screenshot was not copied")
+                let notCopied = L("The new screenshot was not copied")
+                let message = reason.map { $0 + " · " + notCopied } ?? notCopied
                 notice = message
                 onCaptureNotCopied(message)
             }
             return nil
         }
+        if notice == nil { notice = earlierNotice }
         if copiesThis { copyCapture(id, failure: L("The new screenshot was not copied")) }
         return id
     }
