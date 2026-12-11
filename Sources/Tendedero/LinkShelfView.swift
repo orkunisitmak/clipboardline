@@ -105,8 +105,8 @@ struct LinkGrabArea: NSViewRepresentable {
             menu.addItem(ClosureMenuItem(L("Name and pin…")) { line.requestNameAndPin(id, on: .links) })
             menu.addItem(ClosureMenuItem(L("Open in browser")) { if let url = entry.linkURL { ExternalOpen.openWebURL(url) } })
             menu.addItem(ClosureMenuItem(L("Move to Trash…")) {
+                guard links.select(id, preservingSelection: true, width: line.viewportWidth) else { return }
                 line.focusShelf(.links)
-                links.select(id, preservingSelection: true, width: line.viewportWidth)
                 line.onTrashRequested?()
             })
             menu.addItem(ClosureMenuItem(L("Library…")) { line.onLibraryRequested?() })

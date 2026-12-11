@@ -48,7 +48,7 @@ function fixture({deferInitialState=false,initialVisible=true,queuedAnimationFra
   if(action==='name')selected.forEach(item=>{item.name=payload.name;item.pinned=true;});
   if(action==='remove'){removed=selected.map(clone);selected.forEach(item=>{if(item.pinned)item.hiddenFromShelf=true;else item.trashedAt=Date.now();});state.canUndo=true;}
   if(action==='undo'){for(const before of removed)Object.assign(state.items.find(item=>item.id===before.id),before);state.canUndo=false;}
-  if(action==='trashUndoably'){trashRemoved=selected.filter(item=>!item.trashedAt).map(clone);trashResult={ids:trashRemoved.map(item=>item.id)};selected.forEach(item=>{item.trashedAt=Date.now();item.hiddenFromShelf=true;});state.canUndoTrash=trashRemoved.length>0;}
+  if(action==='trash'||action==='trashUndoably'){trashRemoved=selected.filter(item=>!item.trashedAt).map(clone);trashResult={ids:trashRemoved.map(item=>item.id)};selected.forEach(item=>{item.trashedAt=Date.now();item.hiddenFromShelf=true;});state.canUndoTrash=trashRemoved.length>0;}
   if(action==='undoTrash'){trashResult={ids:trashRemoved.map(item=>item.id)};for(const before of trashRemoved)Object.assign(state.items.find(item=>item.id===before.id),before);trashRemoved=[];state.canUndoTrash=false;}
   if(action==='copy'&&!payload.keepOpen||action==='paste'||action==='hide')state.windowVisible=false;
   if(action==='show'){state.view='shelves';state.windowVisible=true;state.viewEvent={serial:String(commands.length)};}
@@ -1121,6 +1121,47 @@ test('right-click does nothing while a preview is open',async()=>{
  const before=selectedCards(f);
  const event=await f.cardContextMenu(f.text1);assert.equal(event.prevented,undefined);assert.match(f.overlay,/id="preview-dialog"/);
  assert.deepEqual(selectedCards(f),before);
+});
+
+test('right-clicking selected or unselected shelf images runs Move to Trash confirmation and cancels cleanly',async()=>{
+ const f=fixture();await f.ready();
+ const values=navigationItems(f,{image:4,text:0,link:0}).image;
+ values[0].pinned=true;
+ f.api.emit({items:values});await f.ready();
+ // Select two images (pinned + unpinned), right-click the second, open Move to Trash, cancel -> nothing trashed.
+ assert.deepEqual(selectedCards(f),[values[0].id]);await f.cardClick(values[1].id,{ctrl:true});
+ assert.deepEqual(selectedCards(f).sort(),[values[0].id,values[1].id].sort());
+ const event=await f.cardContextMenu(values[1].id);assert.equal(event.prevented,true);
+ assert.deepEqual(selectedCards(f).sort(),[values[0].id,values[1].id].sort());
+ assert.match(f.overlay,/class="dialog palette"/);
+ await f.input('modal-query','Move to Trash');await f.key('Enter');
+ assert.match(f.overlay,/aria-label="Move to Trash"/);
+ assert.match(f.overlay,/Move 2 items to recoverable Trash\?/);
+ await f.key('Escape');
+ assert.equal(f.overlay,'');
+ assert.equal(f.commands.filter(value=>value.action==='trash').length,0);
+ assert.equal(f.state.items.every(value=>value.trashedAt===null),true);
+ // Confirming Move to Trash on the multi-selection trashes only those two images.
+ await f.cardContextMenu(values[1].id);
+ await f.input('modal-query','Move to Trash');await f.key('Enter');
+ assert.match(f.overlay,/Move 2 items to recoverable Trash\?/);
+ await f.click('confirm-modal');
+ assert.equal(f.overlay,'');
+ assert.deepEqual(f.state.items.filter(value=>value.trashedAt!==null).map(value=>value.id).sort(),[values[0].id,values[1].id].sort());
+ assert.deepEqual(f.state.items.filter(value=>value.trashedAt===null).map(value=>value.id).sort(),[values[2].id,values[3].id].sort());
+ // Right-clicking an unselected image switches selection to only that image, cancels cleanly, then trashes only it on confirm.
+ assert.deepEqual(selectedCards(f),[values[2].id]);
+ await f.cardContextMenu(values[3].id);assert.deepEqual(selectedCards(f),[values[3].id]);
+ await f.input('modal-query','Move to Trash');await f.key('Enter');
+ assert.match(f.overlay,/Move 1 items to recoverable Trash\?/);
+ await f.click('close-modal');
+ assert.equal(f.overlay,'');
+ assert.equal(f.state.items.find(value=>value.id===values[3].id).trashedAt,null);
+ await f.cardContextMenu(values[3].id);
+ await f.input('modal-query','Move to Trash');await f.key('Enter');
+ await f.click('confirm-modal');
+ assert.ok(f.state.items.find(value=>value.id===values[3].id).trashedAt);
+ assert.equal(f.state.items.find(value=>value.id===values[2].id).trashedAt,null);
 });
 
 test('right-clicking a Library card opens Actions and keeps a selection that spans kinds',async()=>{
