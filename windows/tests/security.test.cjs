@@ -21,6 +21,19 @@ test('metadata titles honor the declared charset (windows-1254, ISO-8859-9, UTF-
  assert.equal((await linkMetadata('https://example.com',page(Buffer.concat([Buffer.from([0xef,0xbb,0xbf]),Buffer.from('<title>'+title+'</title>')]),'text/html; charset=iso-8859-1'))).title,title);
  assert.equal((await linkMetadata('https://example.com',page(Buffer.concat([Buffer.from('<?xml version="1.0" encoding="windows-1254"?><html><head><title>'),tr(title),Buffer.from('</title>')]),'application/xhtml+xml'))).title,title);
  assert.equal((await linkMetadata('https://example.com',page(Buffer.from('<meta name="description" data-charset="windows-1254"><meta charset="utf-8"><title>'+title+'</title>')))).title,title);
+ for(const invalidName of ['@charset','1charset']){
+  assert.equal((await linkMetadata('https://example.com',page(Buffer.from('<meta '+invalidName+'="windows-1252"><meta charset="utf-8"><title>'+title+'</title>')))).title,title);
+ }
+ assert.equal((await linkMetadata('https://example.com',page(Buffer.from('<meta charset=" utf-16le "><title>'+title+'</title>')))).title,title);
+ assert.equal((await linkMetadata('https://example.com',page(Buffer.concat([Buffer.from('<meta charset="" http-equiv="Content-Type" content="text/html; charset=windows-1254"><title>'),tr(title),Buffer.from('</title>')])))).title,title);
+ assert.equal((await linkMetadata('https://example.com',page(Buffer.concat([Buffer.from('<meta http-equiv=" Content-Type " content="text/html; charset=windows-1254"><title>'),tr(title),Buffer.from('</title>')])))).title,title);
+ assert.equal((await linkMetadata('https://example.com',page(Buffer.concat([Buffer.from('<meta>'.repeat(257)+'<meta charset=windows-1254><title>'),tr(title),Buffer.from('</title>')])))).title,title);
+ assert.equal((await linkMetadata('https://example.com',page(Buffer.concat([Buffer.from('<meta charset="windows-1254" data-x="'+ 'x'.repeat(2200) +'"><title>'),tr(title),Buffer.from('</title>')])))).title,title);
+ assert.equal((await linkMetadata('https://example.com',page(Buffer.from('<meta charset="utf-8" charset="windows-1252"><title>'+title+'</title>')))).title,title);
+ assert.equal((await linkMetadata('https://example.com',page(Buffer.from('<meta content="'+'x'.repeat(9000)+'"><!-- <title>Fake</title> --><title>Real</title>')))).title,'Real');
+ for(const decoy of ['<!-- <meta charset="windows-1252"> -->','<script>const fake = \'<meta charset="windows-1252">\';</script>','<div data-value="<meta charset=\'windows-1252\'>"></div>']){
+  assert.equal((await linkMetadata('https://example.com',page(Buffer.from(decoy+'<meta charset="utf-8"><title>'+title+'</title>')))).title,title);
+ }
  // An unknown header label falls through to the meta declaration; x-charset is not the charset parameter; a meta UTF-16 label means UTF-8.
  assert.equal((await linkMetadata('https://example.com',page(Buffer.concat([Buffer.from('<meta charset="windows-1254"><title>'),tr(title),Buffer.from('</title>')]),'text/html; charset=bogus'))).title,title);
  assert.equal((await linkMetadata('https://example.com',page(Buffer.from('<title>'+title+'</title>'),'text/html; x-charset=windows-1254; charset=utf-8'))).title,title);

@@ -62,8 +62,8 @@ Windows folder picker uses the same entry; the macOS folder picker keeps its own
 `Pin %d items to a folder` heading.
 `link-title-charset` requires a fetched page title to be decoded with the page's
 declared character set (byte-order mark, `Content-Type`, XHTML declaration, early
-`<meta charset>`), falling back to windows-1252, so windows-1254 pages show their
-Turkish letters.
+`<meta charset>` outside comments, raw-text elements and quoted attributes),
+falling back to windows-1252, so windows-1254 pages show their Turkish letters.
 `link-preview-unclosed-blocks` requires a link preview to ignore comments and script, style and
 textarea elements the way a browser parses them: an unclosed one hides the rest of the page, while a
 custom element such as `<script-widget>`, a marker inside a meta attribute value or a marker inside
