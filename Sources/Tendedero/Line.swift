@@ -609,7 +609,7 @@ final class Line: ObservableObject {
     private var arrivalIDs = Set<UUID>()
     private var lastThumbnailIDs = Set<UUID>()
     private var lastThumbnailPixels = 0
-    private let copyImageOverride: ((URL) -> Void)?
+    private let copyImageOverride: ((URL) throws -> Void)?
 
     var retentionDays: Int { history.retentionDays }
     func retentionDays(for kind: LibraryKind) -> Int { HistoryRetention.days(kind, defaults: defaults) }
@@ -892,12 +892,20 @@ final class Line: ObservableObject {
         set { defaults.set(!newValue, forKey: "soundOff") }
     }
 
+    /// A new screenshot, or a new image in a watched folder, also goes to the
+    /// clipboard so it pastes right after the capture. Off out of the box,
+    /// because it replaces what the clipboard held.
+    var copiesNewCaptures: Bool {
+        get { defaults.bool(forKey: "copyNewCaptures") }
+        set { defaults.set(newValue, forKey: "copyNewCaptures") }
+    }
+
     var liveCount: Int { items.filter { !$0.falling }.count }
 
     init(defaults: UserDefaults = .standard, inbox: URL = Inbox.folder,
          now: @escaping () -> Date = Date.init, breeze: Bool = true,
          moveToTrash: @escaping (URL) throws -> URL = HistoryFiles.systemTrash,
-         copyImage: ((URL) -> Void)? = nil, copyText: ((String) -> Void)? = nil, library: LibraryStore? = nil, pruneOnLoad: Bool = true) {
+         copyImage: ((URL) throws -> Void)? = nil, copyText: ((String) -> Void)? = nil, library: LibraryStore? = nil, pruneOnLoad: Bool = true) {
         self.library = library
         shelfSearch = library.map { ShelfSearchModel(store: $0) }
         self.defaults = defaults
@@ -951,6 +959,66 @@ final class Line: ObservableObject {
         setScrollOffset(0)
         if !quietly { play("Tink", volume: 0.35) }
         return item.id
+    }
+
+    /// Runs with the message after `notice` says a capture was not copied, so
+    /// the app can make sure the notice is seen.
+    var onCaptureNotCopied: (String) -> Void = { _ in }
+
+    /// Hangs a capture that just arrived from the screenshot or a watched
+    /// folder. With copiesNewCaptures on, a still image is copied as well;
+    /// recordings only hang. `copies` is false while another app may still
+    /// be reading the clipboard for a direct paste. A copy that does not
+    /// happen, such as when the image cannot be read, says so.
+    @discardableResult func hangCapture(_ url: URL, flying: Bool = false, copies: Bool = true) -> UUID? {
+        let copiesThis = copies && copiesNewCaptures && !isRecordingFile(url)
+        let alreadyHanging = items.contains { $0.url == url && !$0.falling }
+        // Only a notice set by this capture counts as its reason; an older one is kept.
+        let earlierNotice = notice
+        notice = nil
+        guard let id = hang(url, flying: flying) else {
+            let reason = notice
+            if reason == nil { notice = earlierNotice }
+            // A capture that could not be read did not reach the clipboard either;
+            // a repeated event for a capture already on the line stays quiet.
+            if copiesThis, !alreadyHanging {
+                let notCopied = L("The new screenshot was not copied")
+                let message = reason.map { $0 + " · " + notCopied } ?? notCopied
+                notice = message
+                onCaptureNotCopied(message)
+            }
+            return nil
+        }
+        if notice == nil { notice = earlierNotice }
+        if copiesThis { copyCapture(id, failure: L("The new screenshot was not copied")) }
+        return id
+    }
+
+    /// The general pasteboard's change count; tests replace it.
+    var pasteboardChangeCount: () -> Int = { NSPasteboard.general.changeCount }
+    private var lastCaptureCopy: (id: UUID, changeCount: Int)?
+
+    /// A crop or markup saved on the capture that was just copied replaces
+    /// that copy with the edited image, as long as nothing else was copied
+    /// since. Called once the saved image is back on the line; a capture that
+    /// has left the line in the meantime is simply forgotten.
+    func recopyEditedCapture(_ id: UUID) {
+        guard copiesNewCaptures, let last = lastCaptureCopy, last.id == id,
+              pasteboardChangeCount() == last.changeCount else { return }
+        guard items.contains(where: { $0.id == id && !$0.falling }) else { lastCaptureCopy = nil; return }
+        copyCapture(id, failure: L("The edited screenshot was not copied"))
+    }
+
+    /// A capture arriving in the background leaves an open edit alone: it is
+    /// never the card being edited, so nothing needs saving first.
+    private func copyCapture(_ id: UUID, failure: String) {
+        if copyItems(items.filter { $0.id == id && !$0.falling }, savingEdits: false) {
+            lastCaptureCopy = (id, pasteboardChangeCount())
+        } else {
+            // An earlier capture's copy may still be on the clipboard; keep its
+            // record, since changeCount already guards against later copies.
+            notice = failure; onCaptureNotCopied(failure)
+        }
     }
 
     /// The capture has reached the line: the real card takes over.
@@ -1020,11 +1088,13 @@ final class Line: ObservableObject {
         copyItems(items.filter { $0.id == id && !$0.falling })
     }
 
-    @discardableResult func copyItems(_ images: [Pegged], to pasteboard: NSPasteboard? = nil) -> Bool {
-        guard onFlushPreview() else { return false }
+    @discardableResult func copyItems(_ images: [Pegged], to pasteboard: NSPasteboard? = nil, savingEdits: Bool = true) -> Bool {
+        guard !savingEdits || onFlushPreview() else { return false }
         let images = library == nil ? images : images.compactMap { snapshot in items.first { $0.id == snapshot.id && !$0.falling } }
         guard !images.isEmpty else { return false }
-        if let copyImageOverride, pasteboard == nil { images.forEach { copyImageOverride($0.url) } }
+        if let copyImageOverride, pasteboard == nil {
+            do { try images.forEach { try copyImageOverride($0.url) } } catch { notice = L("Could not copy selected items"); return false }
+        }
         else {
             do {
                 guard ClipboardTransfer.write(try ClipboardTransfer.imageItems(images.map(\.url)), to: pasteboard ?? .general) else {
