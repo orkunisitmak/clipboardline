@@ -154,6 +154,14 @@ off, a Mac user cannot; folders added under Watch image folders stay watched eit
 Windows evidence is `windows/tests/watch-folders.test.cjs` (the folder is added while the setting
 is on, never twice, and dropped when it is off) and the `model.test.cjs` setting case.
 
+Captured-image peek reveal, non-activating focus preservation, 2.5 s auto-retract, hover/drag hold,
+and the "When something new hangs" (`openAfterScreenshot`) setting are governed by
+`captured-image-peek` in `contracts/shelf-behavior.json`, verified by
+`ShelfPresentationTests.testCapturedImagePeekRespectsSettingKeepsNonActivatingPanelRetractsAfterDelayAndStaysOpenDuringDrag`
+on macOS and `windows/tests/peek-acceptance.cjs` inside `windows/tests/electron-smoke.cjs` (source,
+packaged, and installed builds) alongside `windows/tests/peek-controller.test.cjs` and
+`windows/tests/renderer-ui.test.cjs`.
+
 Shortcut recorder focus return is described in the shared `contracts/shortcut-recording.json` exception.
 On Windows the recorder lives in the Settings DOM and must refocus a newly rendered
 Record button by stable identity, not an already detached element. On macOS the

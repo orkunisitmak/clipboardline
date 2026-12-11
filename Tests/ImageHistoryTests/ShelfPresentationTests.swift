@@ -272,6 +272,95 @@ import XCTest
         XCTAssertEqual(fresh.shelfModelOffset, 0)
         wait { Set(spaces(fresh)).isSuperset(of: joined) }
     }
+
+    func testCapturedImagePeekRespectsSettingKeepsNonActivatingPanelRetractsAfterDelayAndStaysOpenDuringDrag() throws {
+        _ = NSApplication.shared
+        let quietFixture = try SyntheticFixture(); defer { quietFixture.cleanup() }
+        let quietStore = try LibraryStore(defaults: quietFixture.defaults, inbox: quietFixture.inbox, now: { quietFixture.date })
+        let peekFixture = try SyntheticFixture(); defer { peekFixture.cleanup() }
+        let peekStore = try LibraryStore(defaults: peekFixture.defaults, inbox: peekFixture.inbox, now: { peekFixture.date })
+        let wasPeekingEnabled = AppDelegate.peeksAtNew
+        let wasDragging = GrabView.isDragging
+        defer {
+            GrabView.isDragging = wasDragging
+            AppDelegate.peeksAtNew = wasPeekingEnabled
+        }
+
+        let quietLine = Line(defaults: quietFixture.defaults, inbox: quietFixture.inbox, now: { quietFixture.date }, breeze: false,
+                             copyImage: { _ in }, copyText: { _ in }, library: quietStore)
+        quietLine.setPresentation(.images, requestFocus: false)
+        let quietApp = AppDelegate(line: quietLine, watchesFiles: false, ownsKeyboardFocus: { true })
+        let quietPanel = quietApp.installShelfPanel(reduceMotion: { true })
+        defer {
+            quietApp.setRevealed(false, restoreApplication: false)
+            quietApp.stopMouseTracking()
+            quietPanel.orderOut(nil)
+            quietPanel.contentView = nil
+        }
+        AppDelegate.peeksAtNew = false
+        quietApp.hangCapture(try quietFixture.image(owned: false))
+        XCTAssertEqual(quietLine.liveCount, 1)
+        XCTAssertFalse(quietApp.isRevealed, "New captures must stay hidden when When something new hangs is off")
+        XCTAssertFalse(quietPanel.isVisible)
+
+        AppDelegate.peeksAtNew = true
+        let peekLine = Line(defaults: peekFixture.defaults, inbox: peekFixture.inbox, now: { peekFixture.date }, breeze: false,
+                            copyImage: { _ in }, copyText: { _ in }, library: peekStore)
+        peekLine.setPresentation(.images, requestFocus: false)
+        let app = AppDelegate(line: peekLine, watchesFiles: false, ownsKeyboardFocus: { true })
+        let panel = app.installShelfPanel(reduceMotion: { true })
+        defer {
+            GrabView.isDragging = false
+            app.setRevealed(false, restoreApplication: false)
+            app.stopMouseTracking()
+            panel.orderOut(nil)
+            panel.contentView = nil
+        }
+
+        let wasActive = NSApp.isActive
+        let beforeCapture = Date()
+        app.hangCapture(try peekFixture.image(owned: false))
+        XCTAssertEqual(peekLine.liveCount, 1)
+        XCTAssertTrue(app.isRevealed)
+        XCTAssertTrue(peekLine.revealed)
+        XCTAssertTrue(panel.isVisible)
+        XCTAssertTrue(panel.styleMask.contains(.nonactivatingPanel))
+        XCTAssertFalse(panel.canBecomeMain)
+        if !wasActive { XCTAssertFalse(NSApp.isActive, "Peeking must not activate the application") }
+        XCTAssertFalse(panel.isKeyWindow)
+        XCTAssertFalse(panel.keyboardFocusAllowed)
+        XCTAssertEqual(panel.shelfModelOffset, 0)
+        XCTAssertGreaterThan(app.peekUntil.timeIntervalSince(beforeCapture), AppDelegate.peekDuration - 0.5)
+
+        app.stepRevealLifecycle(now: app.peekUntil.addingTimeInterval(-0.25), pointerInside: false, restoreApplication: false)
+        XCTAssertTrue(app.isRevealed, "Peek stays open while inside the 2.5 s window")
+
+        GrabView.isDragging = true
+        let afterPeek = app.peekUntil.addingTimeInterval(0.05)
+        app.stepRevealLifecycle(now: afterPeek, pointerInside: false, restoreApplication: false)
+        app.stepRevealLifecycle(now: afterPeek.addingTimeInterval(AppDelegate.retractDelay + 0.1),
+                                pointerInside: false, restoreApplication: false)
+        XCTAssertTrue(app.isRevealed, "Dragging must hold the peeking shelf open past the 2.5 s deadline and leave delay")
+        XCTAssertTrue(panel.isVisible)
+
+        GrabView.isDragging = false
+        let hoverTime = afterPeek.addingTimeInterval(AppDelegate.retractDelay + 0.2)
+        app.stepRevealLifecycle(now: hoverTime, pointerInside: true, restoreApplication: false)
+        XCTAssertTrue(app.isRevealed)
+
+        let leaveStart = hoverTime.addingTimeInterval(0.1)
+        app.stepRevealLifecycle(now: leaveStart, pointerInside: false, restoreApplication: false)
+        XCTAssertTrue(app.isRevealed)
+        app.stepRevealLifecycle(now: leaveStart.addingTimeInterval(AppDelegate.retractDelay - 0.05),
+                                pointerInside: false, restoreApplication: false)
+        XCTAssertTrue(app.isRevealed, "Shelf waits the 0.5 s retract delay after drag and hover end")
+        app.stepRevealLifecycle(now: leaveStart.addingTimeInterval(AppDelegate.retractDelay + 0.05),
+                                pointerInside: false, restoreApplication: false)
+        XCTAssertFalse(app.isRevealed)
+        XCTAssertFalse(peekLine.revealed)
+        XCTAssertEqual(panel.shelfModelOffset, -(panel.contentHeight + 12))
+        wait { !panel.isVisible }
+    }
 }
 
 @_silgen_name("CGSMainConnectionID")
