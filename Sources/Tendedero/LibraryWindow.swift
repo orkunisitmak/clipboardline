@@ -65,6 +65,8 @@ final class LibraryNativeWindow: NSWindow {
         window.onBeforeMouseKeyFocus = { [weak self] in self?.onBeforeMouseKeyFocus?() }
         model.onFlushPreview = { [weak self] in self?.previews.flush() ?? true }
         previews.onBeforeMouseKeyFocus = { [weak self] in self?.onBeforePreviewMouseKeyFocus?() }
+        // An edit saved here copies an automatically copied capture again, as on the shelf.
+        previews.onMarkupSaved = { [weak line] id in DispatchQueue.main.async { line?.recopyEditedCapture(id) } }
         window.delegate = self
         splitController = LibrarySplitController(model: model, line: line, actions: self)
         window.contentViewController = splitController

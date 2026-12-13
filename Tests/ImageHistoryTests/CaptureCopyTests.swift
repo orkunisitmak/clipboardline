@@ -159,6 +159,24 @@ import XCTest
         XCTAssertEqual(copied.count, 1)
     }
 
+    func testSomethingCopiedWhileTheCaptureHangsStaysOnTheClipboard() throws {
+        let f = try SyntheticFixture(); defer { f.cleanup() }
+        var copied: [URL] = []
+        let line = Line(defaults: f.defaults, inbox: f.inbox, now: { f.date }, breeze: false,
+            moveToTrash: fixtureTrash(f.folder), copyImage: { copied.append($0) }, copyText: { _ in })
+        line.copiesNewCaptures = true
+        var reports = 0
+        line.onCaptureNotCopied = { _ in reports += 1 }
+        var changeCount = 10
+        line.pasteboardChangeCount = { changeCount += 1; return changeCount } // another app copies meanwhile
+        XCTAssertNotNil(line.hangCapture(try f.image()), "The capture still hangs")
+        XCTAssertTrue(copied.isEmpty, "The other app's copy stays")
+        XCTAssertEqual(reports, 0, "Keeping that copy is not a failure")
+        line.pasteboardChangeCount = { changeCount }
+        XCTAssertNotNil(line.hangCapture(try f.image()))
+        XCTAssertEqual(copied.count, 1)
+    }
+
     func testNewCaptureLeavesAnOpenEditAlone() throws {
         let f = try SyntheticFixture(); defer { f.cleanup() }
         var copied: [URL] = []

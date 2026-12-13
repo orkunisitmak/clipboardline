@@ -973,6 +973,8 @@ final class Line: ObservableObject {
     @discardableResult func hangCapture(_ url: URL, flying: Bool = false, copies: Bool = true) -> UUID? {
         let copiesThis = copies && copiesNewCaptures && !isRecordingFile(url)
         let alreadyHanging = items.contains { $0.url == url && !$0.falling }
+        // Something copied while the capture is being hung stays on the clipboard.
+        let changeCountAtArrival = pasteboardChangeCount()
         // Only a notice set by this capture counts as its reason; an older one is kept.
         let earlierNotice = notice
         notice = nil
@@ -990,7 +992,7 @@ final class Line: ObservableObject {
             return nil
         }
         if notice == nil { notice = earlierNotice }
-        if copiesThis { copyCapture(id, failure: L("The new screenshot was not copied")) }
+        if copiesThis, pasteboardChangeCount() == changeCountAtArrival { copyCapture(id, failure: L("The new screenshot was not copied")) }
         return id
     }
 
