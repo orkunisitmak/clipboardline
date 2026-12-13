@@ -216,6 +216,7 @@ enum HistoryTestRunner {
             ("testReplacementPanelTakesOverContentCallbacksAndShownState", shelfPresentation.testReplacementPanelTakesOverContentCallbacksAndShownState),
             ("testReplacementCarriesChildWindowsAndTheirFocusReturn", shelfPresentation.testReplacementCarriesChildWindowsAndTheirFocusReturn),
             ("testShelfLeftOnAnotherSpaceIsReplacedByOneOnTheActiveSpace", shelfPresentation.testShelfLeftOnAnotherSpaceIsReplacedByOneOnTheActiveSpace),
+            ("testCapturedImagePeekRespectsSettingKeepsNonActivatingPanelRetractsAfterDelayAndStaysOpenDuringDrag", shelfPresentation.testCapturedImagePeekRespectsSettingKeepsNonActivatingPanelRetractsAfterDelayAndStaysOpenDuringDrag),
             ("testSharedTextIdentitiesAgainstLibraryAndLegacyHistory", textIdentityParity.testSharedTextIdentitiesAgainstLibraryAndLegacyHistory),
             ("testRepeatedThreeShelfOpenCloseLeavesInactiveRowsQuietAndRestoresSingleSelection", shelfPerformance.testRepeatedThreeShelfOpenCloseLeavesInactiveRowsQuietAndRestoresSingleSelection),
             ("testClosingActiveSearchClearsItBeforeFreshOpenChoosesImages", shelfPerformance.testClosingActiveSearchClearsItBeforeFreshOpenChoosesImages),

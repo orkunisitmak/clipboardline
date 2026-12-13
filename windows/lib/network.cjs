@@ -88,7 +88,7 @@ const entities = value => value.replace(ENTITY, (match, decimal, hex, name) => {
 function decodeHTML(bytes, type = '') {
   const head = bytes.subarray(0, 2048).toString('latin1'), known = label => { try { return new TextDecoder(label).encoding; } catch { return ''; } };
   // Encoding sniffing order: BOM, Content-Type charset parameter, XML declaration (XHTML), meta charset; unknown labels fall through.
-  const declared = [...head.matchAll(/<meta[^>]*[\s"';]charset\s*=\s*["']?([\w.:-]+)/gi)].map(match => /^utf-16/i.test(match[1]) ? 'utf-8' : match[1]), label = [
+  const declared = metaCharsetLabels(head).map(value => /^utf-16/i.test(value.trim()) ? 'utf-8' : value.trim()), label = [
     bytes[0] === 0xef && bytes[1] === 0xbb && bytes[2] === 0xbf ? 'utf-8' : '',
     /(?:^|;)\s*charset\s*=\s*["']?([\w.:-]+)/i.exec(type)?.[1],
     /application\/xhtml\+xml/i.test(type) ? /^\s*<\?xml[^>]*\sencoding\s*=\s*["']([\w.:-]+)/i.exec(head)?.[1] : '',
@@ -159,7 +159,7 @@ function meta(html, name) {
 // ending where meta() ends it, so a marker inside one of its quoted values starts nothing. Every other start tag is
 // read whole too (see startTagEnd), so a marker inside any quoted attribute value starts nothing and a quoted '>'
 // does not end a block's start tag. Every search resumes from the last one, so the pass stays linear.
-function withoutNonMetadata(html) {
+function withoutNonMetadata(html, onMetaTag) {
   const opener = new RegExp(`(${metaTag})|<(?:(!--)|(script|style|textarea)(?=[\\t\\n\\f\\r />])|[a-z][^\\t\\n\\f\\r />]*)`, 'gi');
   const metaEnd = tagEnds(html, metaLimit, true), found = new Map();
   const lastQuote = {'"': html.lastIndexOf('"'), "'": html.lastIndexOf("'")};
@@ -203,7 +203,8 @@ function withoutNonMetadata(html) {
       let end = metaEnd(body);
       // A meta tag meta() does not read is an ordinary start tag.
       if (end < 0) { let name = body; while (name < html.length && !/[\t\n\f\r />]/.test(html[name])) name++; end = startTagEnd(name); }
-      if (end < 0) break;
+      if (end < 0) { onMetaTag?.(html.slice(match.index), match.index); break; }
+      onMetaTag?.(html.slice(match.index, end + 1), match.index);
       opener.lastIndex = end + 1; continue;
     }
     if (match[2]) {
@@ -221,6 +222,44 @@ function withoutNonMetadata(html) {
     kept += html.slice(from, match.index); from = opener.lastIndex = stop;
   }
   return kept + html.slice(from);
+}
+function metaCharsetLabels(html) {
+  const labels = [];
+  withoutNonMetadata(html, (tag, start) => {
+    const source = tag.slice(5, Math.max(5, 2048 - start));
+    const attributes = {};
+    let index = 0;
+    const whitespace = char => char === ' ' || char === '\t' || char === '\n' || char === '\f' || char === '\r';
+    while (index < source.length) {
+      while (index < source.length && (whitespace(source[index]) || source[index] === '/')) index++;
+      const nameStart = index;
+      while (index < source.length && !whitespace(source[index]) && source[index] !== '=' && source[index] !== '>') index++;
+      if (index === nameStart) { index++; continue; }
+      const name = source.slice(nameStart, index).toLowerCase();
+      while (index < source.length && whitespace(source[index])) index++;
+      if (source[index] !== '=') continue;
+      index++;
+      while (index < source.length && whitespace(source[index])) index++;
+      const quote = source[index] === '"' || source[index] === "'" ? source[index++] : '';
+      const valueStart = index;
+      if (quote) {
+        while (index < source.length && source[index] !== quote) index++;
+        if (index === source.length) break;
+        if (!Object.hasOwn(attributes, name)) attributes[name] = source.slice(valueStart, index);
+        index++;
+      } else {
+        while (index < source.length && !whitespace(source[index]) && source[index] !== '>') index++;
+        if (!Object.hasOwn(attributes, name)) attributes[name] = source.slice(valueStart, index);
+      }
+    }
+    const charset = attributes.charset?.trim();
+    if (charset) labels.push(charset);
+    else if (attributes['http-equiv']?.trim().toLowerCase() === 'content-type') {
+      const match = /(?:^|;)\s*charset\s*=\s*["']?([\w.:-]+)/i.exec(attributes.content || '');
+      if (match) labels.push(match[1].trim());
+    }
+  });
+  return labels;
 }
 // Match macOS LinkIdentity.youtubeID and youtubeVideoID() in renderer.js: an 11-character video ID from watch?v=,
 // youtu.be/<id>, /shorts/<id>, /embed/<id> or /live/<id>. Anything else on YouTube uses the HTML metadata path.

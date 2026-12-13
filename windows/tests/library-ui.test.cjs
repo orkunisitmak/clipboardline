@@ -628,3 +628,49 @@ test('the Trash inspector offers no pin, folder or tag actions for a trashed ite
  for(const action of ['pin','add-to-folder','tag'])assert.ok(!actions().includes(action),action+' multi');
  assert.match(inspector(),/<h2>[^<]+<\/h2>/,'the inspector shows the multi-selection heading');
 });
+
+test('typing a search in the Library switches the sort to Best match like macOS, and clearing it returns to Newest first',async()=>{
+ const f=fixture();await f.ready();
+ const older=f.state.items.find(value=>value.id===f.text1),newer=f.state.items.find(value=>value.id===f.link);
+ older.name='reference';older.createdAt=1;newer.createdAt=Math.max(...f.state.items.map(value=>value.createdAt))+1000;f.api.emit({items:f.state.items});await f.ready();
+ await recent(f);
+ assert.match(f.main,/<option value="newest" selected>/);
+ await f.input('search-input','reference');
+ assert.match(f.main,/<option value="relevance" selected>/,'the sort switches to Best match when a search starts');
+ assert.deepEqual(cards(f),[f.link,f.text1],'literal matches stay newest first as on macOS, even when an older title matches better');
+ await f.input('search-input','');
+ assert.match(f.main,/<option value="newest" selected>/);
+ assert.deepEqual(cards(f).filter(id=>id===f.link||id===f.text1),[f.link,f.text1],'newest first again');
+});
+
+test('Best match keeps literal matches newest first and then lists images matched by meaning in model order, like macOS',async()=>{
+ const f=fixture();await f.ready();
+ const newerImage='00000000-0000-4000-8000-000000000005',namedImage='00000000-0000-4000-8000-000000000007',picture=(id,createdAt,name)=>({...structuredClone(f.state.items[0]),id,createdAt,updatedAt:createdAt,name,mediaUrl:'appmedia://media/'+id,originalMediaUrl:'appmedia://media/'+id+'/original'});
+ f.state.items.push(picture(newerImage,2000,'Second image'),picture(namedImage,500,'reference chart'));f.state.items.find(value=>value.id===f.text1).text='Alpha reference';f.api.emit({items:f.state.items});await f.ready();
+ // The model ranks the oldest image first and the newest last; the named image also matches the typed text.
+ f.setVisualSearch(()=>({ids:[namedImage,f.image,newerImage],scores:[{id:namedImage,score:.9},{id:f.image,score:.5},{id:newerImage,score:.4}],available:true,indexing:false}));
+ await recent(f);await f.input('search-input','reference');
+ assert.match(f.main,/<option value="relevance" selected>/);
+ assert.deepEqual(cards(f),[f.text1,f.link,namedImage,f.image,newerImage],'literal matches newest first, then the other images in model order');
+ await f.change('search-mode-filter','visual');assert.deepEqual(cards(f),[namedImage,f.image,newerImage],'Images by meaning lists the images in model order');
+ await f.change('search-mode-filter','text');assert.deepEqual(cards(f),[f.text1,f.link,namedImage],'Text and OCR keeps newest first');
+ await f.change('search-mode-filter','all');await f.change('sort-filter','newest');assert.deepEqual(cards(f),[newerImage,f.image,f.text1,f.link,namedImage],'Newest first ignores the model order');
+});
+
+test('opening the Library while a search is already typed sorts by Best match and focuses the first card shown',async()=>{
+ const f=fixture();await f.ready();for(const value of f.state.items)value.retainedAt=value.createdAt;f.api.emit({items:f.state.items});await f.ready();
+ await f.key('KeyS',{shift:true});await f.input('search-input','reference');
+ f.api.emit({view:'library'});await f.ready();
+ assert.match(f.main,/<option value="relevance" selected>/,'the sort switches to Best match on the first Library render');
+ assert.ok(cards(f).length>0);assert.equal(focusedCard(f),cards(f)[0],'focus is on the first card shown');
+});
+
+test('a search cleared outside the Library does not keep the next Library search on Newest first',async()=>{
+ const f=fixture();await f.ready();for(const value of f.state.items)value.retainedAt=value.createdAt;f.api.emit({items:f.state.items});await f.ready();
+ await recent(f);await f.input('search-input','reference');await f.change('sort-filter','newest');
+ assert.match(f.main,/<option value="newest" selected>/,'a sort chosen by hand stays while the search is edited in the Library');
+ f.api.emit({view:'shelves'});await f.ready();
+ await f.key('KeyS',{shift:true});await f.input('search-input','reference');
+ f.api.emit({view:'library'});await f.ready();
+ assert.match(f.main,/<option value="relevance" selected>/,'the new search starts on Best match');
+});

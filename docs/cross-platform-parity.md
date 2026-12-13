@@ -62,8 +62,8 @@ Windows folder picker uses the same entry; the macOS folder picker keeps its own
 `Pin %d items to a folder` heading.
 `link-title-charset` requires a fetched page title to be decoded with the page's
 declared character set (byte-order mark, `Content-Type`, XHTML declaration, early
-`<meta charset>`), falling back to windows-1252, so windows-1254 pages show their
-Turkish letters.
+`<meta charset>` outside comments, raw-text elements and quoted attributes),
+falling back to windows-1252, so windows-1254 pages show their Turkish letters.
 `link-preview-unclosed-blocks` requires a link preview to ignore comments and script, style and
 textarea elements the way a browser parses them: an unclosed one hides the rest of the page, while a
 custom element such as `<script-widget>`, a marker inside a meta attribute value or a marker inside
@@ -82,6 +82,10 @@ run the `tracking-parameter-links` scenario.
 selection of pinned and unpinned items to pin all of them, and to unpin only
 when every selected item is already pinned; the Library keyboard contract executes
 this on both platforms with an image, a text and a link selected.
+`search-sort` requires starting a Library search on Newest first to switch the
+sort to Best match, and clearing it to switch back. Best match is the Mac order
+on both platforms: literal matches newest first, then images matched by meaning
+in the model's order; Windows no longer reorders text matches by a title score.
 `subfolder-title` requires the Library title of a subfolder to list every
 ancestor, outermost first (`Parent / Child`, `Parent / Middle / Child`), so
 same-named subfolders of different parents can be told apart.
@@ -157,6 +161,14 @@ exception in the shared contract. User impact: a Windows user can turn system sc
 off, a Mac user cannot; folders added under Watch image folders stay watched either way. The
 Windows evidence is `windows/tests/watch-folders.test.cjs` (the folder is added while the setting
 is on, never twice, and dropped when it is off) and the `model.test.cjs` setting case.
+
+Captured-image peek reveal, non-activating focus preservation, 2.5 s auto-retract, hover/drag hold,
+and the "When something new hangs" (`openAfterScreenshot`) setting are governed by
+`captured-image-peek` in `contracts/shelf-behavior.json`, verified by
+`ShelfPresentationTests.testCapturedImagePeekRespectsSettingKeepsNonActivatingPanelRetractsAfterDelayAndStaysOpenDuringDrag`
+on macOS and `windows/tests/peek-acceptance.cjs` inside `windows/tests/electron-smoke.cjs` (source,
+packaged, and installed builds) alongside `windows/tests/peek-controller.test.cjs` and
+`windows/tests/renderer-ui.test.cjs`.
 
 Shortcut recorder focus return is described in the shared `contracts/shortcut-recording.json` exception.
 On Windows the recorder lives in the Settings DOM and must refocus a newly rendered

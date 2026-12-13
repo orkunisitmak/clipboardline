@@ -37,6 +37,7 @@ const {createOcrQueue}=require('./lib/ocr-queue.cjs');
 const {StatusTray,trayIcon,translated,translatedKnown,languageCode}=require('./lib/status-summary.cjs');
 const {WindowBounds}=require('./lib/window-bounds.cjs');
 const {MotionBridge}=require('./lib/shelf-motion.cjs');
+const {PeekController,PEEK_DURATION_MS}=require('./lib/peek-controller.cjs');
 const {shouldStartHidden,shouldShowOnSecondInstance,applyLoginItemSetting,migrateLoginItemSetting}=require('./lib/login-launch.cjs');
 const {watchedFolders,shelfRevealPatch}=require('./lib/watch-folders.cjs');
 const {screenshotFolderQueryCommand}=require('./lib/windows-environment.cjs');
@@ -54,8 +55,10 @@ let window,store,tray,trayPresentation,updates,updateScheduler,monitor,clipboard
 let lastGeneration={sequence:0},ownFingerprint='',capturing=false,pendingClipboard=false,showing=0,closing=false,folderWatchers=null,normalBounds=null,normalMaximized=false,applyingBounds=false;
 let pastePromise=null,hidePromise=null,pasteGeneration=0,pasteSettlesAt=0;
 let lastBroadcastLibraryRevision=-1,windowSurface=null;
-let visibilityGeneration=0,desiredVisible=false;
+let visibilityGeneration=0,desiredVisible=false,pendingPeekGeneration=0,pendingPeekEvent=null;
 const shelfMotion=new MotionBridge(value=>{if(window&&!window.isDestroyed())window.webContents.send('clipboardline:shelf-motion',value);});
+const peek=new PeekController({onExpire:generation=>{if(closing||generation!==visibilityGeneration||!desiredVisible||window?.isFocused?.())return;void hide(false,{autoRetract:true});}});
+function cancelPeekState(){const wasActive=peek.cancel();pendingPeekGeneration=0;pendingPeekEvent=null;return wasActive;}
 const windowBounds=new WindowBounds();
 const pasteTargets=new PasteTargetTracker(process.pid);
 const entry = pathToFileURL(path.join(__dirname,'index.html')).href;
@@ -90,7 +93,7 @@ async function readSemanticImage(id){
  const resized=image.getSize();return{bitmap:image.toBitmap(),width:resized.width,height:resized.height};
 }
 
-function state(result,{surfaceOnly=false}={}) { const light=surfaceOnly&&lastBroadcastLibraryRevision===store.revision;return {...(light?{surfaceOnly:true}:store.publicState()),libraryRevision:store.revision,version:app.getVersion(),build:BUILD_NUMBER,platform:process.platform,development,view,windowMode:view==='shelves'?'overlay':'normal',windowMaximized:window?.isMaximized()||false,windowVisible:desiredVisible&&(window?.isVisible()||false),shortcutRecordingToken:shortcutRecording?.token||null,message:message||store.privacyWarning||'',viewEvent,imageSearch:{...(imageSearch?.state||{available:false,indexing:false,pending:0,revision:0})},update:{...updates.state},...(result===undefined?{}:{result})}; }
+function state(result,{surfaceOnly=false}={}) { const light=surfaceOnly&&lastBroadcastLibraryRevision===store.revision;return {...(light?{surfaceOnly:true}:store.publicState()),libraryRevision:store.revision,version:app.getVersion(),build:BUILD_NUMBER,platform:process.platform,development,view,windowMode:view==='shelves'?'overlay':'normal',windowMaximized:window?.isMaximized()||false,windowVisible:desiredVisible&&(window?.isVisible()||false),peeking:peek.active,shortcutRecordingToken:shortcutRecording?.token||null,message:message||store.privacyWarning||'',viewEvent,imageSearch:{...(imageSearch?.state||{available:false,indexing:false,pending:0,revision:0})},update:{...updates.state},...(result===undefined?{}:{result})}; }
 function broadcast({surfaceOnly=false}={}) {
   // Visibility and native bounds do not change library content. Retain the
   // renderer's existing rows instead of cloning and sending the full history
@@ -128,11 +131,11 @@ function trusted(event) {
 }
 function rememberNormalBounds(){if(window&&view!=='shelves'&&!applyingBounds&&!window.isMinimized()){normalBounds=window.getNormalBounds();normalMaximized=window.isMaximized();}}
 function fitNormalBounds(area){const width=Math.min(area.width,normalBounds?.width||1180),height=Math.min(area.height,normalBounds?.height||800);return{width,height,x:Math.min(area.x+area.width-width,Math.max(area.x,normalBounds?.x??Math.round(area.x+(area.width-width)/2))),y:Math.min(area.y+area.height-height,Math.max(area.y,normalBounds?.y??Math.round(area.y+(area.height-height)/2)))};}
-async function show(next='shelves',event=null,{focus=true}={}) {
-  cancelRecordingTrims();
+async function show(next='shelves',event=null,{focus=true,peekMs=0}={}) {
+  cancelRecordingTrims();cancelPeekState();
   const reveal=shelfRevealPatch(store.data.settings,next,event);if(reveal)store.modify('setSettings',{patch:reveal});
   if(pastePromise){pasteGeneration++;cancelNativePaste();}
-  const generation=++visibilityGeneration,wasClosing=!desiredVisible&&window.isVisible();desiredVisible=true;shelfMotion.cancel();showing++;
+  const generation=++visibilityGeneration,wasClosing=!desiredVisible&&window.isVisible(),peeking=next==='shelves'&&!focus&&peekMs>0;desiredVisible=true;pendingPeekGeneration=peeking?generation:0;pendingPeekEvent=peeking?event:null;if(peeking)peek.beginPending(generation);shelfMotion.cancel();showing++;
   try {
     // A hidden window can still be restoring its previous native field.
     // Complete that operation before a rapid reopen captures and takes focus.
@@ -143,7 +146,8 @@ async function show(next='shelves',event=null,{focus=true}={}) {
       if(generation!==visibilityGeneration)return;
       previous=pasteTargets.capture(target);
     }
-    rememberNormalBounds();view=next;viewEvent=event?{...event,serial:crypto.randomUUID()}:null;message='';
+    const initialEvent=peeking&&pendingPeekEvent?pendingPeekEvent:event;
+    rememberNormalBounds();view=next;viewEvent=initialEvent?{...initialEvent,serial:crypto.randomUUID()}:null;message='';
     const display=screen.getDisplayNearestPoint(screen.getCursorScreenPoint());
     applyingBounds=true;
     try{
@@ -155,22 +159,29 @@ async function show(next='shelves',event=null,{focus=true}={}) {
     if(animate)await shelfMotion.request('prepare',{hidden:!window.isVisible()});else await shelfMotion.request('reset');
     if(generation!==visibilityGeneration)return;
     try{window.setIgnoreMouseEvents(false);}catch{}
-    // A notice opens the shelves without taking keyboard focus from the app in use.
-    if(focus){window.show();window.focus();}else window.showInactive();windowBounds.shown(window);broadcast({surfaceOnly:true});
+    const shouldPeek=peeking&&pendingPeekGeneration===generation&&peek.pending&&!window.isFocused?.();
+    if(!focus&&shouldPeek&&typeof window.showInactive==='function')window.showInactive();
+    // A notice (focus:false without a peek) opens the shelves without taking keyboard focus.
+    else if(!focus&&!peekMs&&typeof window.showInactive==='function')window.showInactive();
+    else{window.show();if(focus)window.focus();}
+    if(shouldPeek&&!window.isFocused?.())peek.commitPending(generation,peekMs);
+    else peek.clearPending(generation);
+    pendingPeekGeneration=0;pendingPeekEvent=null;
+    windowBounds.shown(window);broadcast({surfaceOnly:true});
     // Commands can await the settled pixels, but the window and keyboard are
     // available immediately. A concurrent toggle can cancel this animation.
     if(animate)await shelfMotion.request('open');
-  }finally{showing--;}
+  }finally{if(pendingPeekGeneration===generation){pendingPeekGeneration=0;pendingPeekEvent=null;peek.clearPending(generation);}showing--;}
 }
-async function hide(restore=true) {
-  cancelRecordingTrims();
+async function hide(restore=true,{autoRetract=false}={}) {
+  cancelRecordingTrims();cancelPeekState();
   if(restore&&pastePromise){pasteGeneration++;cancelNativePaste();}
   // A reopen can cancel an older close while its promise is still unwinding.
   // A subsequent close must supersede that reopen rather than reuse the
   // canceled operation and lose the user's newest toggle.
-  if(hidePromise&&!desiredVisible)return hidePromise;
+  if(hidePromise&&!desiredVisible){if(!autoRetract)peek.clearRetract();return hidePromise;}
   const pendingHide=hidePromise;
-  const generation=++visibilityGeneration;desiredVisible=false;shelfMotion.cancel();
+  const generation=++visibilityGeneration;desiredVisible=false;if(autoRetract)peek.beginRetract(generation);shelfMotion.cancel();
   const operation=(async()=>{
     if(pendingHide)await pendingHide;
     if(generation!==visibilityGeneration)return;
@@ -181,10 +192,17 @@ async function hide(restore=true) {
     if(restore&&target)await native.restore(target).catch(()=>{});
   })();
   hidePromise=operation;
-  try{await operation;}finally{if(hidePromise===operation)hidePromise=null;}
+  try{await operation;}finally{peek.clearRetract(generation);if(hidePromise===operation)hidePromise=null;}
 }
 async function clipboardContent() {
   return readClipboardContent({clipboard,sequence:()=>native.clipboardSequence(),marker:copyMarker,plainURL,captureLinks:store?.data.settings.captureLinks!==false});
+}
+async function revealCapturedImage(item) {
+  if(!item||!store.data.settings.openAfterScreenshot)return;
+  const event={selectId:item.id,kind:'image'};
+  if(!desiredVisible){await show('shelves',event,{focus:false,peekMs:PEEK_DURATION_MS});return;}
+  if(peek.pending&&pendingPeekGeneration===visibilityGeneration){pendingPeekEvent=event;viewEvent={...event,serial:crypto.randomUUID()};return;}
+  if(view==='shelves'&&peek.active){viewEvent={...event,serial:crypto.randomUUID()};peek.start(visibilityGeneration,PEEK_DURATION_MS);broadcast({surfaceOnly:true});}
 }
 async function readClipboard() {
   if(capturing){pendingClipboard=true;return;}if(!store||closing||!['captureText','captureImages','captureLinks'].some(key=>store.data.settings[key]))return;capturing=true;
@@ -198,7 +216,7 @@ async function readClipboard() {
     const item=store.insert(content.kind,content.value);broadcast();
     if(item.kind==='link')void enrich(item.id);
     if(item.kind==='image'){queueOCR(item.id);refreshImageSearch();}
-    if(item.kind==='image'&&store.data.settings.openAfterScreenshot&&!desiredVisible)await show('shelves',{selectId:item.id,kind:'image'});
+    if(item.kind==='image')await revealCapturedImage(item);
   }catch(error){notify('Clipboard capture: '+error.message);}finally{capturing=false;if(pendingClipboard){pendingClipboard=false;queueMicrotask(()=>void readClipboard());}}
 }
 async function enrich(id,{refresh=false}={}) {
@@ -239,8 +257,9 @@ async function writeClipboardItems(selected) {
   await clipboard.write([new ClipboardItem(data)]);
   ownFingerprint=(await clipboardContent())?.fingerprint||'';store.markCopied(selected.filter(item=>store.data.items.includes(item)).map(item=>item.id));
 }
-// A failed copy must not go unseen, or the old clipboard gets pasted by mistake: open the shelves first.
-async function captureNotCopied(text){if(!desiredVisible)await show('shelves',null,{focus:false});notify(text);}
+// A failed copy must not go unseen: hidden shelves open without taking focus, and a
+// peek stops counting down, so the shelves stay until the user dismisses them.
+async function captureNotCopied(text){if(!desiredVisible)await show('shelves',null,{focus:false});else if(peek.active||peek.pending)cancelPeekState();notify(text);}
 // A capture that arrived during a direct paste or its settle time stays off the
 // clipboard even when its shelves take longer than that to open.
 // The settle time runs on a monotonic clock, so moving the system clock cannot stretch it.
@@ -324,7 +343,7 @@ async function importFile(file) {
   const image=nativeImage.createFromBuffer(rawBytes);if(image.isEmpty())throw new Error('Unsupported image file');const size=image.getSize();if(!size.width||!size.height||size.width*size.height>80_000_000)throw new Error('File exceeds import limit');const item=store.insert('image',image.toPNG(),{fullSize:true});queueOCR(item.id);refreshImageSearch();return item;
 }
 async function capture() {
-  const wasVisible=window.isVisible();visibilityGeneration++;desiredVisible=false;shelfMotion.cancel();if(wasVisible)window.hide();viewEvent=null;broadcast({surfaceOnly:true});await shelfMotion.request('reset');
+  const wasVisible=window.isVisible();peek.cancel();pendingPeekGeneration=0;pendingPeekEvent=null;visibilityGeneration++;desiredVisible=false;shelfMotion.cancel();if(wasVisible)window.hide();viewEvent=null;broadcast({surfaceOnly:true});await shelfMotion.request('reset');
   try{
     // Capture only after the shelf window has left the compositor.
     await new Promise(resolve=>setTimeout(resolve,150));
@@ -381,7 +400,7 @@ function systemScreenshotFolder(resolve) {
   return systemScreenshots;
 }
 function configureWatchers(resolve=true) {
-  folderWatchers??=new FolderWatchers({importFile,notify,closing:()=>closing,imported:record=>{broadcast();const arrival=captureArrival(record);void (async()=>{if(store.data.settings.openAfterScreenshot)await show('shelves',{selectId:record.id,kind:'image'});await copyCapture(record,arrival);})().catch(err=>{console.warn('Watch folder import error:',err?.message||err);});}});
+  folderWatchers??=new FolderWatchers({importFile,notify,closing:()=>closing,imported:record=>{broadcast();const arrival=captureArrival(record);void (async()=>{await revealCapturedImage(record);await copyCapture(record,arrival);})().catch(err=>{console.warn('Watch folder import error:',err?.message||err);});}});
   folderWatchers.configure(watchedFolders(store.data.settings,systemScreenshotFolder(resolve)));
 }
 let shortcutRegistry,shortcutRecording=null;
@@ -416,6 +435,15 @@ function configureShortcuts(previousPreferences=null) {
 const modelActions=new Set(['pin','name','details','retain','note','unassign','removeTag','renameTag','deleteTag','folder','createFolder','renameFolder','removeFolder','tag','remove','undo','trash','trashUndoably','undoTrash','restore','delete','emptyTrash','editText','saveImage','cleanup','clearUnsavedHistory']);
 async function command(action,payload={}) {
   if(typeof action!=='string'||!payload||typeof payload!=='object'||Array.isArray(payload)||JSON.stringify(payload).length>92_000_000)throw new Error('Invalid command');
+  if(action==='peekHold')return{ok:peek.hold(),peeking:peek.active||peek.pending};
+  if(action==='peekRelease')return{ok:peek.release(),peeking:peek.active||peek.pending};
+  if(action==='cancelPeek'){
+    const wasPending=peek.pending,canceled=cancelPeekState()||wasPending;
+    if(canceled&&window&&!window.isDestroyed()&&desiredVisible&&!window.isFocused())window.focus();
+    const packet=canceled?broadcast({surfaceOnly:true}):state(undefined,{surfaceOnly:true});
+    return{...packet,result:{canceled}};
+  }
+  cancelPeekState();
   message='';let result;
   if(action==='beginShortcutRecording')startShortcutRecording(payload.token);
   else if(action==='endShortcutRecording'){if(typeof payload.token==='string')finishShortcutRecording(payload.token);}
@@ -573,7 +601,12 @@ else app.whenReady().then(async()=>{
   window.webContents.on('will-frame-navigate',event=>{if(!event.isMainFrame||event.url!==entry)event.preventDefault();});
   window.webContents.on('will-attach-webview',event=>event.preventDefault());
   window.webContents.session.setPermissionRequestHandler((_contents,_permission,callback)=>callback(false));
-  window.on('focus',()=>{if(!showing&&!pastePromise)previous=pasteTargets.reenter();});
+  window.on('focus',()=>{
+    const cancelingAutoRetract=peek.cancelRetractOnFocus(visibilityGeneration,desiredVisible);
+    if(!showing&&!pastePromise&&!cancelingAutoRetract)previous=pasteTargets.reenter();
+    if(cancelingAutoRetract){void show(view||'shelves');return;}
+    if(cancelPeekState())broadcast({surfaceOnly:true});
+  });
   window.on('close',event=>{finishShortcutRecording();if(!closing){event.preventDefault();void hide();}});
   window.on('resize',()=>{if(applyingBounds)return;rememberNormalBounds();broadcast({surfaceOnly:true});});window.on('move',rememberNormalBounds);window.on('maximize',()=>{if(applyingBounds)return;rememberNormalBounds();broadcast({surfaceOnly:true});});window.on('unmaximize',()=>{if(applyingBounds)return;rememberNormalBounds();broadcast({surfaceOnly:true});});
   window.webContents.on('did-finish-load',()=>{lastBroadcastLibraryRevision=-1;});
@@ -603,8 +636,8 @@ else app.whenReady().then(async()=>{
   }
   windowReady=true;if(!startHidden)await show('shelves');
   // Test hooks are main-process only and require an explicit isolated data path.
-  if(testMode&&testFolder)global.__clipboardLineTest={store,command,state,readClipboard,writeClipboard,clipboardContent,privateClipboard,importFile,getMediaJobs:()=>mediaJobs,getWindow:()=>window,getTray:()=>({tray,presentation:trayPresentation}),getTarget:()=>previous,setTarget:value=>{previous=value;},getObservedTarget:()=>pasteTargets.reenter(),getCaptureAdmissionState:()=>({capturing,pendingClipboard}),getShortcutRecordingState:()=>({token:shortcutRecording?.token||null,suspended:shortcutRegistry?.suspended||false}),getImageSearch:()=>imageSearch,getMediaDiagnostics:()=>mediaDiagnostics.map(value=>({...value})),enableShortcuts:configureShortcuts,getUpdates:()=>updates,setUpdates:value=>{updates=value;updates.changed=()=>broadcast();updates.available=updateAvailable;updateScheduler=new AutomaticUpdateScheduler(updates,{enabled:()=>store.data.settings.autoCheckUpdates});},getUpdateScheduler:()=>updateScheduler,capture,native};
+  if(testMode&&testFolder)global.__clipboardLineTest={store,command,state,readClipboard,writeClipboard,clipboardContent,privateClipboard,importFile,getMediaJobs:()=>mediaJobs,getWindow:()=>window,getTray:()=>({tray,presentation:trayPresentation}),getTarget:()=>previous,setTarget:value=>{previous=value;},getObservedTarget:()=>pasteTargets.reenter(),getCaptureAdmissionState:()=>({capturing,pendingClipboard}),getPeekState:()=>({active:peek.active,held:peek.held,pending:peek.pending,pendingHeld:peek.pendingHeld,retracting:peek.retracting,generation:peek.generation}),getShortcutRecordingState:()=>({token:shortcutRecording?.token||null,suspended:shortcutRegistry?.suspended||false}),getImageSearch:()=>imageSearch,getMediaDiagnostics:()=>mediaDiagnostics.map(value=>({...value})),enableShortcuts:configureShortcuts,getUpdates:()=>updates,setUpdates:value=>{updates=value;updates.changed=()=>broadcast();updates.available=updateAvailable;updateScheduler=new AutomaticUpdateScheduler(updates,{enabled:()=>store.data.settings.autoCheckUpdates});},getUpdateScheduler:()=>updateScheduler,capture,native};
 }).catch(error=>{dialog.showErrorBox(mainText('ClipBoardLine could not start'),mainText(error.message));app.exit(1);});
 app.on('second-instance',(_event,commandLine)=>{if(!shouldShowOnSecondInstance({commandLine}))return;startHidden=false;if(window&&windowReady)void show('shelves');});
 app.on('activate',()=>{if(window)void show('shelves');});
-app.on('before-quit',()=>{closing=true;visibilityGeneration++;shelfMotion.cancel();trayPresentation?.dispose();tray?.destroy();cancelRecordingTrims();mediaJobs?.dispose();dragFiles?.dispose();clearTimeout(imageSearchTimer);void imageSearch?.stop();clearInterval(clipboardTimer);clearInterval(retentionTimer);clearInterval(updateTimer);clearTimeout(updateLaunchTimer);monitor?.kill();folderWatchers?.close();shortcutRegistry?.dispose();globalShortcut.unregisterAll();});
+app.on('before-quit',()=>{closing=true;cancelPeekState();visibilityGeneration++;shelfMotion.cancel();trayPresentation?.dispose();tray?.destroy();cancelRecordingTrims();mediaJobs?.dispose();dragFiles?.dispose();clearTimeout(imageSearchTimer);void imageSearch?.stop();clearInterval(clipboardTimer);clearInterval(retentionTimer);clearInterval(updateTimer);clearTimeout(updateLaunchTimer);monitor?.kill();folderWatchers?.close();shortcutRegistry?.dispose();globalShortcut.unregisterAll();});

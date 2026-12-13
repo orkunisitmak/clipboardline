@@ -117,6 +117,21 @@ import XCTest
         XCTAssertEqual(try page("<meta charset=\"bogus\"><meta charset=\"windows-1254\"><title>\(title)</title>", .windowsCP1254).title, title)
         XCTAssertEqual(try page("<meta charset=\"utf-16\"><title>\(title)</title>", .utf8).title, title)
         XCTAssertEqual(try page("<meta name=\"description\" data-charset=\"windows-1254\"><meta charset=\"utf-8\"><title>\(title)</title>", .utf8).title, title)
+        for invalidName in ["@charset", "1charset"] {
+            XCTAssertEqual(try page("<meta \(invalidName)=\"windows-1252\"><meta charset=\"utf-8\"><title>\(title)</title>", .utf8).title, title)
+        }
+        XCTAssertEqual(try page("<meta charset=\" utf-16le \"><title>\(title)</title>", .utf8).title, title)
+        XCTAssertEqual(try page("<meta charset=\"\" http-equiv=\"Content-Type\" content=\"text/html; charset=windows-1254\"><title>\(title)</title>", .windowsCP1254).title, title)
+        XCTAssertEqual(try page("<meta http-equiv=\" Content-Type \" content=\"text/html; charset=windows-1254\"><title>\(title)</title>", .windowsCP1254).title, title)
+        XCTAssertEqual(try page(String(repeating: "<meta>", count: 257) + "<meta charset=windows-1254><title>\(title)</title>", .windowsCP1254).title, title)
+        XCTAssertEqual(try page("<meta charset=\"windows-1254\" data-x=\"" + String(repeating: "x", count: 2200) + "\"><title>\(title)</title>", .windowsCP1254).title, title)
+        XCTAssertEqual(try page("<meta charset=\"utf-8\" charset=\"windows-1252\"><title>\(title)</title>", .utf8).title, title)
+        XCTAssertEqual(try page("<meta content=\"" + String(repeating: "x", count: 9000) + "\"><!-- <title>Fake</title> --><title>Real</title>", .utf8).title, "Real")
+        for decoy in ["<!-- <meta charset=\"windows-1252\"> -->",
+                      "<script>const fake = '<meta charset=\"windows-1252\">';</script>",
+                      "<div data-value=\"<meta charset='windows-1252'>\"></div>"] {
+            XCTAssertEqual(try page(decoy + "<meta charset=\"utf-8\"><title>\(title)</title>", .utf8).title, title)
+        }
         // Undeclared bytes that are not UTF-8 are windows-1252 like Windows, so 0x92 is a curly apostrophe, not a stripped control.
         XCTAssertEqual(try page("<title>Café ’s</title>", .windowsCP1252).title, "Café ’s")
         XCTAssertEqual(try page("<title>\(title)</title>", .utf8).title, title)
