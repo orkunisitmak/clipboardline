@@ -72,6 +72,12 @@
         "windows": "The renderer looks main-process notices up in the shared catalog, refills numeric templates, and formats the conflict with the catalog key; renderer-ui.test.cjs runs the shipped export through the Export shortcut in Turkish."
       },
       {
+        "id": "dates-follow-selected-language",
+        "behavior": "Dates shown in the Library list and in the update settings follow the language selected in Settings; System keeps the operating system's own date format.",
+        "macos": "Choosing a language writes AppleLanguages and reopens the app, so the Library date column (DateFormatter, medium date style) and Settings Last checked (Date.formatted) use the selected language.",
+        "windows": "renderer.js passes the selected language to toLocaleDateString/toLocaleString for the Library Added column, the inspector creation time and Last successful check, and no locale for System; library-ui.test.cjs checks the shipped list and inspector against fixed English, Japanese and Korean dates."
+      },
+      {
         "id": "refresh-link-preview-needs-fetching",
         "behavior": "Refresh link preview with link fetching turned off does nothing to the item and tells the user to turn on the link fetching setting in Settings.",
         "macos": "LinkMetadataService.request(force:) sets the Library notice when fetching is off; LibraryInteractionTests.testRefreshLinkPreviewTellsWhyWhenFetchingIsOff covers it.",
