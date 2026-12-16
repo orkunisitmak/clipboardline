@@ -25,16 +25,18 @@ class FolderWatchers{
   // example the screenshot setting is turned off).
   configure(folders){
     for(const watcher of this.active)watcher.close();this.active=[];
-    this.folders=new Set(folders.map(folder=>folderKey(folder)));
-    for(const [file,{key,timer}] of this.timers)if(!this.folders.has(key)){clearTimeout(timer);this.timers.delete(file);}
+    const nextFolders=new Set();
     for(const folder of folders){
       try{
         const info=this.stat(folder);
         if(!info.isDirectory()||info.isSymbolicLink?.())continue;
         const watcher=this.watch(folder,(event,name)=>this.changed(folder,name,event));
         watcher.on('error',error=>{console.warn('Watch folder watcher error:',error?.message||error);});this.active.push(watcher);
+        nextFolders.add(folderKey(folder));
       }catch(error){console.warn('Watch folder configure error:',error?.message||error);}
     }
+    this.folders=nextFolders;
+    for(const [file,{key,timer}] of this.timers)if(!this.folders.has(key)){clearTimeout(timer);this.timers.delete(file);}
   }
   // Windows also reports a change when a file is only read, because its
   // last-access time updates (our own import reads it), or when a sync client

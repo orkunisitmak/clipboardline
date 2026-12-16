@@ -88,15 +88,23 @@ test('the same file removed and copied back within the debounce is imported agai
  await until(()=>imported.length===2);await sleep(300);assert.equal(imported.length,2);assert.deepEqual(notices,[]);
 }));
 
-test('FolderWatchers skips symlinked directories while watching real directories',()=>{
- const watched=[];
+test('FolderWatchers skips symlinked directories and cancels pending timers if replaced by a symlink',async()=>{
+ const watched=[];let symlinked=false,imports=0;
  const watchers=new FolderWatchers({
-  importFile:async()=>{},imported:()=>{},notify:()=>{},
+  delay:100,
+  importFile:async()=>{imports++;},imported:()=>{},notify:()=>{},
   watch:(folder)=>{watched.push(folder);return{on(){},close(){}};},
-  stat:folder=>({isDirectory:()=>true,isSymbolicLink:()=>folder.endsWith('symlink-dir')})
+  stat:folder=>({isDirectory:()=>true,isSymbolicLink:()=>folder.endsWith('symlink-dir')||(symlinked&&folder.endsWith('real-dir'))})
  });
  assert.equal(new FolderWatchers({importFile:()=>{},imported:()=>{},notify:()=>{}}).stat,fs.lstatSync);
  watchers.configure(['C:\\watch\\symlink-dir','C:\\watch\\real-dir']);
  assert.deepEqual(watched,['C:\\watch\\real-dir']);
+ watchers.changed('C:\\watch\\real-dir','pending.png');
+ assert.equal(watchers.timers.size,1);
+ symlinked=true;
+ watchers.configure(['C:\\watch\\real-dir']);
+ assert.equal(watchers.timers.size,0);
+ await sleep(200);
+ assert.equal(imports,0);
  watchers.close();
 });
