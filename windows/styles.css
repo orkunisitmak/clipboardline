@@ -16,7 +16,7 @@
   --requested-photo-height: 104px;
   --requested-text-height: 112px;
   --text-height: 112px;
-  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI Variable", "Segoe UI", sans-serif;
+  font-family: "Segoe UI Variable", "Segoe UI", system-ui, sans-serif;
   font-size: 13px;
   line-height: 1.45;
 }
@@ -77,13 +77,13 @@ body.view-shelves, body.view-shelves #app, body.view-shelves .shell, .shelf-shel
 .shelf { position: relative; min-width: 0; min-height: 0; padding: 0; overflow: hidden; --shelf-accent: var(--image); }
 .shelf[data-shelf="text"] { --shelf-accent: var(--text-color); }
 .shelf[data-shelf="link"] { --shelf-accent: var(--link); }
-.shelf-head { position: absolute; z-index: 4; inset: 3px 14px auto; display: flex; align-items: center; gap: 7px; height: 23px; pointer-events: none; }
+.shelf-head { position: absolute; z-index: 4; inset: 3px 14px auto; display: flex; align-items: center; gap: 7px; height: 26px; pointer-events: none; }
 .shelf-head button, .shelf-head .shelf-tools { pointer-events: auto; }
 .shelf-title { display: inline-flex; align-items: center; gap: 5px; height: 21px; min-height: 21px; padding: 2px 8px; border: 0; border-radius: 999px; background: #161618e8 !important; color: #fafafa; font-size: 10px; font-weight: 600; line-height: 1; box-shadow: 0 1px 5px #0002; }
-.active-shelf .shelf-title { background: var(--shelf-accent) !important; color: #fff; }
+.active-shelf .shelf-title { background: var(--shelf-accent) !important; color: #141416; }
 .shelf-count { opacity: .7; font-size: 9px; font-weight: 400; font-variant-numeric: tabular-nums; }
-.shelf-tools { display: inline-flex; align-items: center; gap: 3px; padding: 1px 5px; min-height: 23px; border: 1px solid #ffffff0b; border-radius: 999px; background: #111113e8; color: #ededf0; box-shadow: 0 2px 7px #0002; }
-.shelf-tools button { height: 20px; min-height: 20px; min-width: 23px; padding: 2px 4px; border: 0; border-radius: 5px; background: transparent; font-size: 10px; }
+.shelf-tools { display: inline-flex; align-items: center; gap: 3px; padding: 1px 5px; min-height: 24px; border: 1px solid #ffffff0b; border-radius: 999px; background: #111113e8; color: #ededf0; box-shadow: 0 2px 7px #0002; }
+.shelf-tools button { height: 24px; min-height: 24px; min-width: 24px; padding: 2px 4px; border: 0; border-radius: 5px; background: transparent; font-size: 10px; }
 .shelf-tools button[aria-pressed="true"] { color: var(--shelf-accent); background: #ffffff12; }
 .shelf-tools .selection-info { font-size: 9px; padding: 0 3px; color: #cccbd0; }
 .shelf-tools kbd { height: 15px; min-width: 17px; font-size: 8px; }
@@ -115,7 +115,7 @@ svg.rope path, svg.line path { fill: none; stroke: #a3a3a9; stroke-width: 1.1; v
 .card-number { position: absolute; z-index: 4; left: 4px; bottom: 4px; display: grid; place-items: center; height: 19px; min-width: 19px; padding: 0 4px; border: 1px solid #ffffff20; border-radius: 5px; background: #27272bbd; color: #eeeef1; font-size: 10px; line-height: 1; }
 .card-controls { position: absolute; z-index: 5; top: 3px; right: 3px; display: flex; gap: 3px; opacity: 0; pointer-events: none; transition: opacity .13s ease; }
 .card:hover .card-controls, .card:focus-within .card-controls, .card.focused .card-controls { opacity: 1; pointer-events: auto; }
-.card-controls button { width: 20px; min-width: 20px; height: 20px; min-height: 20px; padding: 0; border: 1px solid #ffffff25; border-radius: 50%; background: #3c3c40d9; color: #e7e7eb; font-size: 10px; }
+.card-controls button { width: 24px; min-width: 24px; height: 24px; min-height: 24px; padding: 0; border: 1px solid #ffffff25; border-radius: 50%; background: #3c3c40d9; color: #e7e7eb; font-size: 10px; }
 .card-controls .pinned { color: #389dff; }
 .card .link-thumb { flex: 0 0 auto; width: 100%; height: calc(var(--photo-height) * .38); object-fit: contain; border-radius: 8px; background: #12141333; }
 .card.kind-link .card-title { font-size: 10px; -webkit-line-clamp: 2; }
@@ -139,6 +139,7 @@ svg.rope path, svg.line path { fill: none; stroke: #a3a3a9; stroke-width: 1.1; v
 .search-field { display: flex; align-items: center; gap: 12px; padding: 10px 20px 14px; }
 .search-hud input, .search-field input { flex: 1; width: auto; min-width: 0; height: 30px; padding: 0; border: 0; border-radius: 0; background: transparent; font-size: 20px; line-height: 30px; outline: none; }
 .search-hud input:focus-visible { outline: none; }
+.search-hud:focus-within { border-color: #73b6ff; box-shadow: 0 0 0 2px #73b6ff66, 0 14px 36px #0006; }
 .search-hud .search-symbol, .search-field > svg { color: var(--muted); font-size: 22px; }
 .search-hud footer { display: flex; align-items: center; gap: 6px; min-height: 35px; padding: 8px 18px; border-top: 1px solid var(--line); color: var(--muted); font-size: 10px; }
 .search-summary { position: fixed; z-index: 5; top: 4px; left: 50%; transform: translateX(-50%); display: flex; align-items: center; gap: 5px; width: max-content; max-width: min(360px, calc(100vw - 380px)); min-height: 25px; padding: 2px 8px; border: 1px solid #ffffff1b; border-radius: 999px; background: #323236ed; box-shadow: 0 3px 12px #0003; font-size: 11px; }
@@ -257,6 +258,7 @@ svg.rope path, svg.line path { fill: none; stroke: #a3a3a9; stroke-width: 1.1; v
 .palette header h2 { color: #66aaff; font-size: 10px; font-weight: 600; }
 .palette .palette-input { height: 42px; padding: 8px 0; border: 0; background: transparent; font-size: 20px; outline: none; }
 .palette .palette-input:focus-visible { outline: none; }
+.palette:focus-within .palette-input { box-shadow: inset 0 -2px 0 #73b6ff; }
 .palette .dialog-body { padding: 10px 12px 0; }
 .palette .dialog-list { margin: 8px 0 0; max-height: min(328px, 52vh); padding: 4px 0; }
 .palette .dialog-option { min-height: 54px; margin-bottom: 2px; }
@@ -296,7 +298,7 @@ svg.rope path, svg.line path { fill: none; stroke: #a3a3a9; stroke-width: 1.1; v
 .image-stage.panning { cursor: grabbing; }
 .preview-text, .text-editor { width: 100%; height: 100%; min-height: 0; margin: 0; padding: 12px 18px; align-self: stretch; border: 0; background: transparent; font-size: 16px; line-height: 1.7; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; }
 .text-editor { resize: none; outline: none; }
-.text-editor:focus-visible { outline: none; }
+.text-editor:focus-visible { outline: none; box-shadow: inset 0 0 0 2px #73b6ff; }
 .link-preview { width: 100%; max-width: 850px; align-self: flex-start; }
 .link-preview img { display: block; width: 100%; max-height: min(420px, 48vh); margin: 0 0 22px; border-radius: 12px; background: #11111366; object-fit: contain; }
 .link-preview h2 { margin: 0 0 15px; font-size: 24px; font-weight: 600; line-height: 1.25; overflow-wrap: anywhere; }

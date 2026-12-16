@@ -1286,3 +1286,30 @@ test('Action Palette finds both English and Turkish Settings History commands in
  assert.match(f.main,/data-retention="text"/);
  assert.match(f.main,/data-retention="link"/);
 });
+
+test('Windows Actions buttons use a Windows-native 4-pane icon (not macOS Command) and accessible labels/styles',async()=>{
+ const f=fixture();await f.ready();
+ const windowsPath='M3 5.5 10.5 4.3v6.7H3V5.5Z',macCommandPath='M8 3v14a3 3 0 1 1-3-3h14';
+ const assertActionsIcon=(html,surface)=>{
+  const buttons=[...html.matchAll(/<button[^>]*data-action="actions"[^>]*>[\s\S]*?<\/button>/g)];
+  assert.ok(buttons.length>0,surface+' should render Actions button');
+  for(const [btn] of buttons){assert.ok(btn.includes(windowsPath),surface+' Actions icon should be Windows 4-pane');assert.ok(!btn.includes(macCommandPath),surface+' Actions icon must not use macOS Command glyph');}
+ };
+ assertActionsIcon(f.main,'shelves');
+ assert.match(f.main,/data-action="pinned-kind"[^>]*aria-label="/);
+ await f.key('Space');assertActionsIcon(f.overlay,'preview');await f.key('Escape');
+ await f.key('KeyS');assertActionsIcon(f.main,'search-hud');await f.key('Escape');
+ await f.key('KeyL');assertActionsIcon(f.main,'library');
+ await f.api.command('settings');await f.ready();assertActionsIcon(f.main,'settings');
+ f.api.emit({settings:{...f.state.settings,watchFolders:['C:\\Synthetic\\Shots']}});await f.ready();
+ await f.click('settings-tab',{tab:'sources'});
+ assert.match(f.main,/data-action="remove-watch-folder"[^>]*aria-label="/);
+ const css=fs.readFileSync(path.join(__dirname,'../styles.css'),'utf8');
+ assert.match(css,/font-family:\s*"Segoe UI Variable"/);
+ assert.doesNotMatch(css,/-apple-system/);
+ assert.match(css,/\.active-shelf \.shelf-title\s*\{[^}]*color:\s*#141416/);
+ assert.match(css,/\.search-hud:focus-within/);
+ assert.doesNotMatch(css,/\.text-editor:focus-visible\s*\{\s*outline:\s*none;\s*\}/);
+ // Valid control: Actions hotkey still opens the palette.
+ await f.key('KeyK',{ctrl:true});assert.match(f.overlay,/Search actions/);
+});
