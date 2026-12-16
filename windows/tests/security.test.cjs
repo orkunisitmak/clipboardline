@@ -27,6 +27,9 @@ test('metadata titles honor the declared charset (windows-1254, ISO-8859-9, UTF-
  assert.equal((await linkMetadata('https://example.com',page(Buffer.from('<meta charset=" utf-16le "><title>'+title+'</title>')))).title,title);
  assert.equal((await linkMetadata('https://example.com',page(Buffer.concat([Buffer.from('<meta charset="" http-equiv="Content-Type" content="text/html; charset=windows-1254"><title>'),tr(title),Buffer.from('</title>')])))).title,title);
  assert.equal((await linkMetadata('https://example.com',page(Buffer.concat([Buffer.from('<meta http-equiv=" Content-Type " content="text/html; charset=windows-1254"><title>'),tr(title),Buffer.from('</title>')])))).title,title);
+ // Meta content may declare charset without a semicolon; another parameter name ending in charset is not the charset.
+ assert.equal((await linkMetadata('https://example.com',page(Buffer.concat([Buffer.from('<meta http-equiv="Content-Type" content="text/html charset=windows-1254"><title>'),tr(title),Buffer.from('</title>')])))).title,title);
+ assert.notEqual((await linkMetadata('https://example.com',page(Buffer.concat([Buffer.from('<meta http-equiv="Content-Type" content="text/html x-charset=windows-1254"><title>'),tr(title),Buffer.from('</title>')])))).title,title);
  assert.equal((await linkMetadata('https://example.com',page(Buffer.concat([Buffer.from('<meta>'.repeat(257)+'<meta charset=windows-1254><title>'),tr(title),Buffer.from('</title>')])))).title,title);
  assert.equal((await linkMetadata('https://example.com',page(Buffer.concat([Buffer.from('<meta charset="windows-1254" data-x="'+ 'x'.repeat(2200) +'"><title>'),tr(title),Buffer.from('</title>')])))).title,title);
  assert.equal((await linkMetadata('https://example.com',page(Buffer.from('<meta charset="utf-8" charset="windows-1252"><title>'+title+'</title>')))).title,title);

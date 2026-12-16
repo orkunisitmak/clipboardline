@@ -255,7 +255,8 @@ function metaCharsetLabels(html) {
     const charset = attributes.charset?.trim();
     if (charset) labels.push(charset);
     else if (attributes['http-equiv']?.trim().toLowerCase() === 'content-type') {
-      const match = /(?:^|;)\s*charset\s*=\s*["']?([\w.:-]+)/i.exec(attributes.content || '');
+      // Unlike the header, meta content needs no semicolon before charset ("text/html charset=windows-1254").
+      const match = /(?:^|[;\s])charset\s*=\s*["']?([\w.:-]+)/i.exec(attributes.content || '');
       if (match) labels.push(match[1].trim());
     }
   });

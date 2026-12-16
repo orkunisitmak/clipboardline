@@ -123,6 +123,9 @@ import XCTest
         XCTAssertEqual(try page("<meta charset=\" utf-16le \"><title>\(title)</title>", .utf8).title, title)
         XCTAssertEqual(try page("<meta charset=\"\" http-equiv=\"Content-Type\" content=\"text/html; charset=windows-1254\"><title>\(title)</title>", .windowsCP1254).title, title)
         XCTAssertEqual(try page("<meta http-equiv=\" Content-Type \" content=\"text/html; charset=windows-1254\"><title>\(title)</title>", .windowsCP1254).title, title)
+        // Meta content may declare charset without a semicolon; another parameter name ending in charset is not the charset.
+        XCTAssertEqual(try page("<meta http-equiv=\"Content-Type\" content=\"text/html charset=windows-1254\"><title>\(title)</title>", .windowsCP1254).title, title)
+        XCTAssertNotEqual(try page("<meta http-equiv=\"Content-Type\" content=\"text/html x-charset=windows-1254\"><title>\(title)</title>", .windowsCP1254).title, title)
         XCTAssertEqual(try page(String(repeating: "<meta>", count: 257) + "<meta charset=windows-1254><title>\(title)</title>", .windowsCP1254).title, title)
         XCTAssertEqual(try page("<meta charset=\"windows-1254\" data-x=\"" + String(repeating: "x", count: 2200) + "\"><title>\(title)</title>", .windowsCP1254).title, title)
         XCTAssertEqual(try page("<meta charset=\"utf-8\" charset=\"windows-1252\"><title>\(title)</title>", .utf8).title, title)

@@ -415,7 +415,8 @@ struct PublicLinkHTMLMetadata: Equatable, Sendable {
                 meta.append(charset.lowercased().hasPrefix("utf-16") ? "utf-8" : charset)
             } else if attributes["http-equiv"]?.trimmingCharacters(in: .whitespacesAndNewlines).caseInsensitiveCompare("content-type") == .orderedSame,
                       let content = attributes["content"],
-                      let charset = labels(#"(?:^|;)\s*charset\s*=\s*["']?([\w.:-]+)"#, in: content).first {
+                      // Unlike the header, meta content needs no semicolon before charset ("text/html charset=windows-1254").
+                      let charset = labels(#"(?:^|[;\s])charset\s*=\s*["']?([\w.:-]+)"#, in: content).first {
                 meta.append(charset.lowercased().hasPrefix("utf-16") ? "utf-8" : charset)
             }
         }
