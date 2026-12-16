@@ -1298,18 +1298,18 @@ test('Windows Actions buttons use a Windows-native 4-pane icon (not macOS Comman
  assertActionsIcon(f.main,'shelves');
  assert.match(f.main,/data-action="pinned-kind"[^>]*aria-label="/);
  await f.key('Space');assertActionsIcon(f.overlay,'preview');await f.key('Escape');
- await f.key('KeyS');assertActionsIcon(f.main,'search-hud');await f.key('Escape');
+ await f.key('KeyS',{shift:true});const hud=f.main.match(/<section class="search-hud"[\s\S]*?<\/section>/)?.[0]||'';assert.ok(hud,'search-hud should open on Shift+S');assertActionsIcon(hud,'search-hud');await f.key('Escape');
  await f.key('KeyL');assertActionsIcon(f.main,'library');
  await f.api.command('settings');await f.ready();assertActionsIcon(f.main,'settings');
  f.api.emit({settings:{...f.state.settings,watchFolders:['C:\\Synthetic\\Shots']}});await f.ready();
  await f.click('settings-tab',{tab:'sources'});
- assert.match(f.main,/data-action="remove-watch-folder"[^>]*aria-label="/);
+ assert.match(f.main,/data-action="remove-watch-folder"[^>]*aria-label="Remove folder: C:\\Synthetic\\Shots"/);
  const css=fs.readFileSync(path.join(__dirname,'../styles.css'),'utf8');
  assert.match(css,/font-family:\s*"Segoe UI Variable"/);
  assert.doesNotMatch(css,/-apple-system/);
  assert.match(css,/\.active-shelf \.shelf-title\s*\{[^}]*color:\s*#141416/);
  assert.match(css,/\.search-hud:focus-within/);
- assert.doesNotMatch(css,/\.text-editor:focus-visible\s*\{\s*outline:\s*none;\s*\}/);
+ assert.match(css,/\.text-editor:focus-visible\s*\{[^}]*outline:\s*2px solid/);
  // Valid control: Actions hotkey still opens the palette.
  await f.key('KeyK',{ctrl:true});assert.match(f.overlay,/Search actions/);
 });
