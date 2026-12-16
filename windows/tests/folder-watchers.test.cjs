@@ -87,3 +87,16 @@ test('the same file removed and copied back within the debounce is imported agai
  fs.unlinkSync(file);fs.copyFileSync(source,file);const after=fs.statSync(file);assert.equal(after.size+':'+after.mtimeMs,before.size+':'+before.mtimeMs);
  await until(()=>imported.length===2);await sleep(300);assert.equal(imported.length,2);assert.deepEqual(notices,[]);
 }));
+
+test('FolderWatchers skips symlinked directories while watching real directories',()=>{
+ const watched=[];
+ const watchers=new FolderWatchers({
+  importFile:async()=>{},imported:()=>{},notify:()=>{},
+  watch:(folder)=>{watched.push(folder);return{on(){},close(){}};},
+  stat:folder=>({isDirectory:()=>true,isSymbolicLink:()=>folder.endsWith('symlink-dir')})
+ });
+ assert.equal(new FolderWatchers({importFile:()=>{},imported:()=>{},notify:()=>{}}).stat,fs.lstatSync);
+ watchers.configure(['C:\\watch\\symlink-dir','C:\\watch\\real-dir']);
+ assert.deepEqual(watched,['C:\\watch\\real-dir']);
+ watchers.close();
+});

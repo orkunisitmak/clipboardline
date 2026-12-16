@@ -61,3 +61,17 @@ test('failed automatic update retry deadline survives restart with a signed cach
  s.time(2_300_000);await scheduler.tick();assert.equal(requests,1);
  assert.equal(recovered.state.error,null);
 });
+
+test('update feed and installer fetches enforce an HTTPS-only redirect guard and finite total deadline',async t=>{
+ const s=setup(t);const seen=[];
+ s.updates.fetcher=async(url,options)=>{seen.push({url,options});return{bytes:url===FEED?s.f.envelope(s.f.manifest):s.f.bytes};};
+ await s.updates.check();
+ await s.updates.download();
+ assert.equal(seen.length,2);
+ for(const {url,options} of seen){
+  assert.equal(typeof options.guard,'function',url+' missing redirect guard');
+  assert.doesNotThrow(()=>options.guard(new URL('https://github.com/test')),url+' valid https control');
+  assert.throws(()=>options.guard(new URL('http://github.com/test')),url+' should reject http');
+  assert.ok(Number.isFinite(options.deadline)&&options.deadline>0,url+' missing finite deadline');
+ }
+});

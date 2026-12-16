@@ -279,6 +279,23 @@ async function copy(payload,paste=false) {
   if(payload.keepOpen&&!paste){if(selected.length<=1)notify('Copied');return;}
   await hide();
 }
+function readBoundedRegularFile(file,maxBytes){
+  const lstat=fs.lstatSync(file);if(!lstat.isFile()||lstat.isSymbolicLink())throw new Error('Select a regular file.');
+  if(lstat.size>maxBytes)throw new Error('File exceeds import limit');
+  let fd;
+  try{
+    fd=fs.openSync(file,'r');
+    const fstat=fs.fstatSync(fd);
+    if(!fstat.isFile()||fstat.size>maxBytes)throw new Error('File exceeds import limit');
+    const chunks=[],chunk=Buffer.allocUnsafe(65536);let total=0;
+    while(true){
+      const n=fs.readSync(fd,chunk,0,chunk.length,null);if(!n)break;
+      total+=n;if(total>maxBytes)throw new Error('File exceeds import limit');
+      chunks.push(Buffer.from(chunk.subarray(0,n)));
+    }
+    return Buffer.concat(chunks,total);
+  }finally{if(fd!==undefined)fs.closeSync(fd);}
+}
 async function importFile(file) {
   const stat=fs.lstatSync(file);if(!stat.isFile()||stat.isSymbolicLink())throw new Error('Select a regular file.');
   const extension=path.extname(file).toLowerCase();
@@ -291,8 +308,8 @@ async function importFile(file) {
     }finally{mediaJobs.release(inspected);}
   }
   if(stat.size>64*1024*1024)throw new Error('File exceeds import limit');
-  if(['.txt','.md'].includes(extension)) {if(stat.size>1024*1024)throw new Error('Text file exceeds import limit');const value=decodeTextFile(fs.readFileSync(file));return store.insert(plainURL(value)?'link':'text',value);}
-  const rawBytes=fs.readFileSync(file);
+  if(['.txt','.md'].includes(extension)) {if(stat.size>1024*1024)throw new Error('Text file exceeds import limit');const value=decodeTextFile(readBoundedRegularFile(file,1024*1024));return store.insert(plainURL(value)?'link':'text',value);}
+  const rawBytes=readBoundedRegularFile(file,64*1024*1024);
   if(rawBytes.length>64*1024*1024)throw new Error('File exceeds import limit');
   const dims=imageDimensions(rawBytes);if(!dims)throw new Error('Unsupported image file');if(dims.width*dims.height>80_000_000)throw new Error('File exceeds import limit');
   const image=nativeImage.createFromBuffer(rawBytes);if(image.isEmpty())throw new Error('Unsupported image file');const size=image.getSize();if(!size.width||!size.height||size.width*size.height>80_000_000)throw new Error('File exceeds import limit');const item=store.insert('image',image.toPNG(),{fullSize:true});queueOCR(item.id);refreshImageSearch();return item;
@@ -327,7 +344,13 @@ async function recognize(id,quiet=false) {
     if(!verifiedOcrModels.has(destination)){if(!validFile(destination,expected)){if(!validFile(source,expected))throw new Error(`OCR source model invalid for ${language}`);fs.copyFileSync(source,destination);if(!validFile(destination,expected))throw new Error(`OCR model integrity verification failed for ${language}`);}verifiedOcrModels.add(destination);}
   }
   const worker=await createWorker(['eng','tur'],1,{langPath:languageDirectory,cachePath:languageDirectory,cacheMethod:'none',gzip:true});
-  try{let image=nativeImage.createFromPath(file);const size=image.getSize(),scale=Math.min(1,2400/Math.max(size.width,size.height));if(scale<1)image=image.resize({width:Math.round(size.width*scale),height:Math.round(size.height*scale)});const result=await worker.recognize(image.toPNG());if(!store.data.items.includes(item)||(item.renderedFile||item.imageFile)!==fingerprint)throw new Error('Image changed during recognition');item.ocrText=String(result.data.text||'').slice(0,1024*1024);store.persist();if(!quiet)notify(item.ocrText?'Image text ready':'No text found in this image.');else broadcast();return{text:item.ocrText,id};}
+  try{
+    let ocrInput=file;
+    const header=Buffer.alloc(24);let fd,read=0;
+    try{fd=fs.openSync(file,'r');read=fs.readSync(fd,header,0,24,0);}finally{if(fd!==undefined)fs.closeSync(fd);}
+    const isPng=read===24&&header.readUInt32BE(0)===0x89504e47,dims=isPng?imageDimensions(header):null;
+    if(!isPng||!dims||dims.width>2400||dims.height>2400){let image=nativeImage.createFromPath(file);const size=image.getSize(),scale=Math.min(1,2400/Math.max(size.width,size.height));if(scale<1)image=image.resize({width:Math.round(size.width*scale),height:Math.round(size.height*scale)});ocrInput=image.toPNG();}
+    const result=await worker.recognize(ocrInput);if(!store.data.items.includes(item)||(item.renderedFile||item.imageFile)!==fingerprint)throw new Error('Image changed during recognition');item.ocrText=String(result.data.text||'').slice(0,1024*1024);store.persist();if(!quiet)notify(item.ocrText?'Image text ready':'No text found in this image.');else broadcast();return{text:item.ocrText,id};}
   finally{await worker.terminate();}
 }
 // Win+Shift+S, PrtSc and Win+PrtSc save into the Screenshots known folder,
