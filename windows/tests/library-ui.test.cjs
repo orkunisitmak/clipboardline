@@ -370,6 +370,22 @@ test('Library List exposes Title Type Tags Added columns without image-card empt
  const f=fixture();await f.ready();await recent(f);await f.click('view-mode');assert.match(f.main,/library-list-header/);assert.match(f.main,/list-title/);assert.match(f.main,/list-kind/);assert.match(f.main,/list-tags/);assert.match(f.main,/list-added/);assert.doesNotMatch(f.main,/class="library-media"/);
 });
 
+test('Library and inspector dates follow the app language, and System keeps the Windows format',async()=>{
+ const f=fixture();await f.ready();await recent(f);await f.click('view-mode');
+ const created=f.state.items.map(item=>item.createdAt);
+ // The test machine's own locale can match at most one of these, so the others prove the app language is used.
+ for(const language of ['en','ja','ko','system']){
+  await f.api.command('setSettings',{patch:{language}});f.api.emit({});await f.ready();
+  const locale=language==='system'?undefined:language;
+  const listed=[...f.main.matchAll(/<time class="list-added"[^>]*>([^<]*)<\/time>/g)].map(match=>match[1]);
+  assert.ok(listed.length,'the list view shows Added dates');
+  for(const value of listed)assert.ok(created.some(time=>new Date(time).toLocaleDateString(locale)===value),`${language}: ${value}`);
+  const inspector=f.main.match(/id="detail-note"[^>]*>[^<]*<\/textarea><p>([^<]*)<\/p>/)?.[1];
+  assert.ok(inspector,'the inspector shows the creation time');
+  assert.ok(created.some(time=>new Date(time).toLocaleString(locale)===inspector),`${language}: ${inspector}`);
+ }
+});
+
 test('empty My library explains retention and View recent copies is actionable',async()=>{
  const f=fixture();await f.ready();await f.key('KeyL');assert.match(f.main,/Pin an item, or add a folder or tag/);assert.match(f.main,/data-action="scope-recent"/);await f.click('scope-recent');assert.equal(cards(f).length,4);
 });
