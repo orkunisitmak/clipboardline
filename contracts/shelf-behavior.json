@@ -74,7 +74,7 @@
       {
         "id": "dates-follow-selected-language",
         "behavior": "Dates shown in the Library list and in the update settings follow the language selected in Settings; System keeps the operating system's own date format.",
-        "macos": "Choosing a language writes AppleLanguages and reopens the app, so the Library date column (DateFormatter, medium date style) and Settings Last checked (Date.formatted) use the selected language.",
+        "macos": "Choosing a language writes AppleLanguages; after the user reopens the app with Reopen to apply language, the Library date column (DateFormatter, medium date style) and Settings Last checked (Date.formatted) use the selected language.",
         "windows": "renderer.js passes the selected language to toLocaleDateString/toLocaleString for the Library Added column, the inspector creation time and Last successful check, and no locale for System; library-ui.test.cjs checks the shipped list and inspector against fixed English, Japanese and Korean dates."
       },
       {
