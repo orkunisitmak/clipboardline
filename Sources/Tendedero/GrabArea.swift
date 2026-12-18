@@ -77,6 +77,11 @@ struct GrabArea: NSViewRepresentable {
                 menu.addItem(ClosureMenuItem(L("Markup")) { line.markup(id) })
             }
             menu.addItem(ClosureMenuItem(L("Show in Finder")) { line.reveal(id) })
+            menu.addItem(ClosureMenuItem(L("Move to Trash…")) {
+                guard line.select(id, preservingSelection: true) else { return }
+                line.focusShelf(.images)
+                line.onTrashRequested?()
+            })
             let inInbox = line.isInInbox(id)
             if inInbox {
                 menu.addItem(ClosureMenuItem(L("Save to Desktop")) { line.saveToDesktop(id) })

@@ -195,9 +195,10 @@ final class TextHistory: ObservableObject {
     func selectAll() {
         selecting = true; selectedIDs = Set(displayEntries.map(\.id)); focusedID = displayEntries.first?.id; selectionAnchor = focusedID
     }
-    func select(_ id: UUID, toggle: Bool = false, extending: Bool = false, preservingSelection: Bool = false, width: CGFloat) {
+    @discardableResult
+    func select(_ id: UUID, toggle: Bool = false, extending: Bool = false, preservingSelection: Bool = false, width: CGFloat) -> Bool {
         let displayed = displayEntries
-        guard let index = displayed.firstIndex(where: { $0.id == id }) else { return }
+        guard let index = displayed.firstIndex(where: { $0.id == id }) else { return false }
         if extending, let anchor = selectionAnchor, let start = displayed.firstIndex(where: { $0.id == anchor }) {
             selectedIDs = Set(displayed[min(start,index)...max(start,index)].map(\.id))
         } else if toggle {
@@ -208,6 +209,7 @@ final class TextHistory: ObservableObject {
         if left < scrollOffset { scrollOffset = max(0, left - Layout.edgePadding) }
         if left + Layout.cardWidth > scrollOffset + width { scrollOffset = left + Layout.cardWidth + Layout.edgePadding - width }
         scroll(0, width: width)
+        return true
     }
     func moveSelection(_ delta: Int, width: CGFloat, extending: Bool = false) {
         let displayed = displayEntries
