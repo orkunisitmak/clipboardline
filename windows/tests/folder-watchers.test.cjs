@@ -56,3 +56,24 @@ test('a pending import survives a reconfigure while its folder stays watched and
  assert.equal(imported.length,1);assert.deepEqual(notices,[]);
  watchers.close();watchers.changed(folder,'late.png');await sleep(400);assert.equal(imported.length,1);assert.equal(watchers.timers.size,0);
 }));
+
+test('FolderWatchers skips symlinked directories and cancels pending timers if replaced by a symlink',async()=>{
+ const watched=[];let symlinked=false,imports=0;
+ const watchers=new FolderWatchers({
+  delay:100,
+  importFile:async()=>{imports++;},imported:()=>{},notify:()=>{},
+  watch:(folder)=>{watched.push(folder);return{on(){},close(){}};},
+  stat:folder=>({isDirectory:()=>true,isSymbolicLink:()=>folder.endsWith('symlink-dir')||(symlinked&&folder.endsWith('real-dir'))})
+ });
+ assert.equal(new FolderWatchers({importFile:()=>{},imported:()=>{},notify:()=>{}}).stat,fs.lstatSync);
+ watchers.configure(['C:\\watch\\symlink-dir','C:\\watch\\real-dir']);
+ assert.deepEqual(watched,['C:\\watch\\real-dir']);
+ watchers.changed('C:\\watch\\real-dir','pending.png');
+ assert.equal(watchers.timers.size,1);
+ symlinked=true;
+ watchers.configure(['C:\\watch\\real-dir']);
+ assert.equal(watchers.timers.size,0);
+ await sleep(200);
+ assert.equal(imports,0);
+ watchers.close();
+});

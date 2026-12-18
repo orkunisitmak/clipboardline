@@ -17,7 +17,7 @@ function sourceExists(file){try{fs.lstatSync(file);return true;}catch(error){ret
 // shared notice. Every skipped folder, watcher error and failed import is
 // also written to the console log, as before.
 class FolderWatchers{
-  constructor({importFile,imported,notify,closing=()=>false,watch=fs.watch,stat=fs.statSync,exists=sourceExists,delay=700}){
+  constructor({importFile,imported,notify,closing=()=>false,watch=fs.watch,stat=fs.lstatSync,exists=sourceExists,delay=700}){
     Object.assign(this,{importFile,imported,notify,closing,watch,stat,exists,delay});this.active=[];this.folders=new Set();this.timers=new Map();
   }
   // A debounced import still pending when the list changes is kept while its
@@ -25,15 +25,18 @@ class FolderWatchers{
   // example the screenshot setting is turned off).
   configure(folders){
     for(const watcher of this.active)watcher.close();this.active=[];
-    this.folders=new Set(folders.map(folder=>folderKey(folder)));
-    for(const [file,{key,timer}] of this.timers)if(!this.folders.has(key)){clearTimeout(timer);this.timers.delete(file);}
+    const nextFolders=new Set();
     for(const folder of folders){
       try{
-        if(!this.stat(folder).isDirectory())continue;
+        const info=this.stat(folder);
+        if(!info.isDirectory()||info.isSymbolicLink?.())continue;
         const watcher=this.watch(folder,(_event,name)=>this.changed(folder,name));
         watcher.on('error',error=>{console.warn('Watch folder watcher error:',error?.message||error);});this.active.push(watcher);
+        nextFolders.add(folderKey(folder));
       }catch(error){console.warn('Watch folder configure error:',error?.message||error);}
     }
+    this.folders=nextFolders;
+    for(const [file,{key,timer}] of this.timers)if(!this.folders.has(key)){clearTimeout(timer);this.timers.delete(file);}
   }
   changed(folder,name){
     const key=folderKey(folder);

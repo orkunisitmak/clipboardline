@@ -12,6 +12,7 @@ const REFRESH_THROTTLE=60_000;
 // bounded five-minute socket wait; the authenticated exact byte/PE/hash gates
 // still apply and feed checks retain their short network timeout.
 const INSTALLER_DOWNLOAD_TIMEOUT=300_000;
+function httpsGuard(url){if(url.protocol!=='https:')throw new Error('Invalid Windows update metadata');}
 function verifyEnvelope(bytes, publicKey = PUBLIC_KEY) {
   if (!Buffer.isBuffer(bytes) || bytes.length > 200000) throw new Error('Update manifest is too large');
   const envelope = JSON.parse(bytes.toString('utf8'));
@@ -89,7 +90,7 @@ class Updates {
     const operation=Promise.resolve().then(async()=>{
       this.set({status:'checking',message:'Checking for updates…',error:null,lastAttemptAt:this.clock()});
       try {
-        const response = await this.fetcher(FEED,{maximum:200000});
+        const response = await this.fetcher(FEED,{maximum:200000,deadline:30_000,guard:httpsGuard});
         const manifest = verifyEnvelope(response.bytes, this.publicKey);
         const previous=this.manifest;this.envelope=Buffer.from(response.bytes);this.manifest=this.newer(manifest)?manifest:null;
         if(!this.manifest||previous?.build!==this.manifest.build||previous?.sha256!==this.manifest.sha256)this.installer=null;
@@ -112,7 +113,7 @@ class Updates {
       this.set({status:'downloading',message:'Downloading verified update…',error:null});
       let temporary;
       try {
-        const response = await this.fetcher(manifest.url,{maximum:manifest.size,timeout:INSTALLER_DOWNLOAD_TIMEOUT});
+        const response = await this.fetcher(manifest.url,{maximum:manifest.size,timeout:INSTALLER_DOWNLOAD_TIMEOUT,deadline:30*60*1000,guard:httpsGuard});
         if (!Buffer.isBuffer(response.bytes)||response.bytes.length !== manifest.size || crypto.createHash('sha256').update(response.bytes).digest('hex') !== manifest.sha256 || response.bytes.subarray(0,2).toString() !== 'MZ') throw new Error('Installer integrity check failed');
         this.safeDirectory();const destination=path.join(this.directory,`ClipBoardLine-Setup-${manifest.build}.exe`);
         if(fs.existsSync(destination)&&fs.lstatSync(destination).isSymbolicLink())throw new Error('Unsafe update installer');
