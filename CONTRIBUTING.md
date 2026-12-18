@@ -59,3 +59,14 @@ macOS geliştirmesi için seçilmiş bir Xcode/Swift araç zinciri ve Python 3 g
 Anlamsal arama modelleri isteğe bağlıdır: `CLIPBOARDLINE_BUNDLE_MODELS=1 bash scripts/build-community.sh`. Model olmadan yerel Vision OCR kullanılabilir. Çıplak `swift run` yerine, kaynakları ve ayrı veri alanı hazırlanan Dev paketini UI testi için kullanın.
 
 Testlerde yapay metin/görsel ve geçici dizin kullanın. Kişisel pano içeriği, hesap ekran görüntüsü, veritabanı, anahtar, özel URL veya imza dosyası commit etmeyin. Yeni kısayolları ve çevirileri güncel tutun. macOS'ta geçen testleri Windows'ta da geçmiş gibi sunmayın; gerçekten denediğiniz platformu ve paketi belirtin.
+
+### PR'lar nasıl incelenir
+
+Proje tek kişi tarafından, otomatik araçların yardımıyla yürütülüyor. İncelemelerin adil ve hızlı olması için:
+
+- **Yeni özellikler issue ile başlar.** Yeni bir özellik geliştirmeden veya uygulamanın görünüşünü ya da davranışını değiştirmeden önce fikri anlatan bir issue açın. Proje sahibi kabul ettiğinde (`accepted` etiketi veya proje sahibinin yorumu) PR açabilirsiniz. Kabul edilmiş issue olmadan açılan özellik PR'ları kibar bir notla kapatılır; issue kabul edilince yeniden açılabilir.
+- **Hata düzeltmeleri, çeviriler, belgeler ve testler** doğrudan PR olarak gönderilebilir.
+- **Kişi başına en fazla 5 açık PR.** Zaten 5 açık PR'ınız varsa bazıları birleştirilene veya kapatılana kadar bekleyin. Sınırı aşan yeni PR'lar bir notla kapatılır.
+- **Her PR'da tek değişiklik.** Küçük ve odaklı PR'lar önce incelenir; büyük ve karışık PR'ların bölünmesi istenir.
+- **Dalınızı güncel tutun.** `main` ile çakışan veya CI'da başarısız olan PR'lar, açan kişi düzeltene kadar bekler. Faydalı bir düzeltme uzun süre takılı kalırsa proje sahibi işi tamamlayıp sizi ortak yazar olarak ekleyebilir.
+- PR'lar son commit'ten yaklaşık bir gün sonra, günde birkaç tane ve en eskisinden başlayarak incelenir. Yeni bağımlılıklar, CI, sürüm yayımlama, imzalama ve güncelleme değişikliklerine her zaman daha yakından bakılır.
