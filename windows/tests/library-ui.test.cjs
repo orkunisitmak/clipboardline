@@ -370,6 +370,32 @@ test('Library List exposes Title Type Tags Added columns without image-card empt
  const f=fixture();await f.ready();await recent(f);await f.click('view-mode');assert.match(f.main,/library-list-header/);assert.match(f.main,/list-title/);assert.match(f.main,/list-kind/);assert.match(f.main,/list-tags/);assert.match(f.main,/list-added/);assert.doesNotMatch(f.main,/class="library-media"/);
 });
 
+test('Library and inspector dates follow the language chosen in Settings',async()=>{
+ // Fixed UTC time zone and one distinct day per item, so every expected text is written out below.
+ const zone=process.env.TZ;process.env.TZ='UTC';
+ try{
+  const f=fixture();await f.ready();
+  const days={[f.image]:Date.UTC(2026,3,5,12),[f.text1]:Date.UTC(2026,2,4,9,30),[f.text2]:Date.UTC(2026,1,3,18,15),[f.link]:Date.UTC(2026,0,2,7,45)};
+  for(const item of f.state.items)item.createdAt=item.updatedAt=days[item.id];
+  f.api.emit({items:f.state.items});await f.ready();await recent(f);await f.click('view-mode');
+  const expected={
+   en:{list:{[f.image]:'4/5/2026',[f.text1]:'3/4/2026',[f.text2]:'2/3/2026',[f.link]:'1/2/2026'},inspector:{[f.image]:'4/5/2026, 12:00:00 PM',[f.text1]:'3/4/2026, 9:30:00 AM',[f.text2]:'2/3/2026, 6:15:00 PM',[f.link]:'1/2/2026, 7:45:00 AM'}},
+   ja:{list:{[f.image]:'2026/4/5',[f.text1]:'2026/3/4',[f.text2]:'2026/2/3',[f.link]:'2026/1/2'},inspector:{[f.image]:'2026/4/5 12:00:00',[f.text1]:'2026/3/4 9:30:00',[f.text2]:'2026/2/3 18:15:00',[f.link]:'2026/1/2 7:45:00'}},
+   ko:{list:{[f.image]:'2026. 4. 5.',[f.text1]:'2026. 3. 4.',[f.text2]:'2026. 2. 3.',[f.link]:'2026. 1. 2.'},inspector:{[f.image]:'2026. 4. 5. 오후 12:00:00',[f.text1]:'2026. 3. 4. 오전 9:30:00',[f.text2]:'2026. 2. 3. 오후 6:15:00',[f.link]:'2026. 1. 2. 오전 7:45:00'}},
+  };
+  // ICU may separate the time and AM/PM with a narrow no-break space.
+  const spaces=value=>value.replace(/\s/g,' ');
+  for(const [language,{list,inspector}]of Object.entries(expected)){
+   await f.api.command('setSettings',{patch:{language}});f.api.emit({});await f.ready();
+   const rows=Object.fromEntries(f.main.split('<article class="card').slice(1).map(row=>[row.match(/data-item-id="([^"]+)"/)?.[1],row.match(/<time class="list-added"[^>]*>([^<]*)<\/time>/)?.[1]]));
+   assert.deepEqual(Object.fromEntries(Object.entries(rows).map(([id,value])=>[id,spaces(value)])),list,language);
+   const [,id,shown]=f.main.match(/data-detail-id="([^"]+)"[^>]*>[^<]*<\/textarea><p>([^<]*)<\/p>/)||[];
+   assert.ok(id in inspector,`${language}: the inspector shows one item's creation time`);
+   assert.equal(spaces(shown),inspector[id],language);
+  }
+ }finally{if(zone===undefined)delete process.env.TZ;else process.env.TZ=zone;}
+});
+
 test('empty My library explains retention and View recent copies is actionable',async()=>{
  const f=fixture();await f.ready();await f.key('KeyL');assert.match(f.main,/Pin an item, or add a folder or tag/);assert.match(f.main,/data-action="scope-recent"/);await f.click('scope-recent');assert.equal(cards(f).length,4);
 });
