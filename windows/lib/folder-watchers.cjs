@@ -29,7 +29,7 @@ class FolderWatchers{
     for(const folder of folders){
       try{
         const info=this.stat(folder);
-        if(!info.isDirectory()||info.isSymbolicLink?.())continue;
+        if(!info.isDirectory()||info.isSymbolicLink?.()){console.warn('Watch folder skipped:',folder,info.isSymbolicLink?.()?'symbolic link or junction':'not a directory');continue;}
         const watcher=this.watch(folder,(_event,name)=>this.changed(folder,name));
         watcher.on('error',error=>{console.warn('Watch folder watcher error:',error?.message||error);});this.active.push(watcher);
         nextFolders.add(folderKey(folder));

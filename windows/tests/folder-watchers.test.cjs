@@ -66,14 +66,18 @@ test('FolderWatchers skips symlinked directories and cancels pending timers if r
   stat:folder=>({isDirectory:()=>true,isSymbolicLink:()=>folder.endsWith('symlink-dir')||(symlinked&&folder.endsWith('real-dir'))})
  });
  assert.equal(new FolderWatchers({importFile:()=>{},imported:()=>{},notify:()=>{}}).stat,fs.lstatSync);
- watchers.configure(['C:\\watch\\symlink-dir','C:\\watch\\real-dir']);
- assert.deepEqual(watched,['C:\\watch\\real-dir']);
- watchers.changed('C:\\watch\\real-dir','pending.png');
- assert.equal(watchers.timers.size,1);
- symlinked=true;
- watchers.configure(['C:\\watch\\real-dir']);
- assert.equal(watchers.timers.size,0);
- await sleep(200);
- assert.equal(imports,0);
- watchers.close();
+ const warnings=[];const originalWarn=console.warn;console.warn=(...args)=>warnings.push(args.join(' '));
+ try{
+  watchers.configure(['C:\\watch\\symlink-dir','C:\\watch\\real-dir']);
+  assert.deepEqual(watched,['C:\\watch\\real-dir']);
+  assert.ok(warnings.some(line=>line.includes('symlink-dir')&&line.includes('symbolic link')),'skipped symlink folder must be logged');
+  watchers.changed('C:\\watch\\real-dir','pending.png');
+  assert.equal(watchers.timers.size,1);
+  symlinked=true;
+  watchers.configure(['C:\\watch\\real-dir']);
+  assert.equal(watchers.timers.size,0);
+  await sleep(200);
+  assert.equal(imports,0);
+  watchers.close();
+ }finally{console.warn=originalWarn;}
 });
