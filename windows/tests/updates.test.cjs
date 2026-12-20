@@ -1,6 +1,6 @@
 'use strict';
 const test=require('node:test'),assert=require('node:assert/strict'),crypto=require('node:crypto'),fs=require('node:fs'),path=require('node:path'),os=require('node:os');
-const {Updates,AutomaticUpdateScheduler,compareVersions,UPDATE_ARGUMENTS,FEED,REPOSITORY}=require('../lib/updates.cjs');
+const {Updates,AutomaticUpdateScheduler,compareVersions,installerDeadline,UPDATE_ARGUMENTS,FEED,REPOSITORY}=require('../lib/updates.cjs');
 function fixture(){const pair=crypto.generateKeyPairSync('ed25519'),publicKey=pair.publicKey.export({format:'der',type:'spki'}).subarray(-32).toString('base64');const bytes=Buffer.alloc(2500,7);bytes.write('MZ');const manifest={schemaVersion:1,repository:REPOSITORY,platform:'win32',arch:'x64',version:'1.7.1',build:63,sourceRevision:'a'.repeat(40),url:'https://github.com/'+REPOSITORY+'/releases/download/windows-1.7.1-build63/ClipBoardLine-Setup-1.7.1-x64.exe',size:bytes.length,sha256:crypto.createHash('sha256').update(bytes).digest('hex')};const envelope=value=>{const payload=Buffer.from(JSON.stringify(value));return Buffer.from(JSON.stringify({payload:payload.toString('base64'),signature:crypto.sign(null,payload,pair.privateKey).toString('base64')}));};return{bytes,manifest,publicKey,envelope};}
 function setup(t){const f=fixture(),directory=fs.mkdtempSync(path.join(os.tmpdir(),'clipboardline-update-test-'));t.after(()=>fs.rmSync(directory,{recursive:true,force:true}));let now=1_000_000,calls=[];const options={build:62,version:'1.7.0',publicKey:f.publicKey,clock:()=>now,fetcher:async url=>{calls.push(url);return{bytes:url===FEED?f.envelope(f.manifest):f.bytes};}};const updates=new Updates(directory,options);return{f,directory,options,updates,calls,time:value=>{now=value;}};}
 test('concurrent manual/automatic checks share one signed fetch; About refresh throttles while manual refresh does not',async t=>{const s=setup(t);const first=s.updates.check(),second=s.updates.check();assert.equal(first,second);await first;assert.equal(s.calls.length,1);await s.updates.check({force:false});assert.equal(s.calls.length,1);await s.updates.check();assert.equal(s.calls.length,2);s.time(1_060_000);await s.updates.check({force:false});assert.equal(s.calls.length,3);assert.equal(s.updates.state.canInstall,true);assert.equal(s.updates.state.busy,false);});
@@ -23,7 +23,7 @@ test('large authenticated offline-model installer requests a bounded long timeou
   };
   await s.updates.check();assert.equal(s.updates.state.status,'available');let launched=false;
   await assert.rejects(s.updates.install(async()=>{launched=true;}),/integrity/);
-  assert.equal(received.maximum,s.f.manifest.size);assert.equal(received.timeout,300000);assert.equal(launched,false);
+  assert.equal(received.maximum,s.f.manifest.size);assert.equal(received.timeout,300000);assert.equal(received.deadline,installerDeadline(s.f.manifest.size));assert.ok(received.deadline>=4*60*60*1000,'550 MiB installer deadline must allow slow links');assert.equal(launched,false);
   assert.equal(s.updates.installer,null);assert.equal(s.updates.state.canInstall,true);assert.ok(!fs.readdirSync(s.directory).some(file=>file.endsWith('.exe')||file.includes('.tmp-')));
 });
 test('installer timeout remains retryable without bypassing signature or integrity checks',async t=>{
@@ -60,4 +60,20 @@ test('failed automatic update retry deadline survives restart with a signed cach
  s.time(2_299_999);await scheduler.tick();assert.equal(requests,0);
  s.time(2_300_000);await scheduler.tick();assert.equal(requests,1);
  assert.equal(recovered.state.error,null);
+});
+
+test('update feed and installer fetches enforce an HTTPS-only redirect guard and finite total deadline',async t=>{
+ const s=setup(t);const seen=[];
+ s.updates.fetcher=async(url,options)=>{seen.push({url,options});return{bytes:url===FEED?s.f.envelope(s.f.manifest):s.f.bytes};};
+ await s.updates.check();
+ await s.updates.download();
+ assert.equal(seen.length,2);
+ for(const {url,options} of seen){
+  assert.equal(typeof options.guard,'function',url+' missing redirect guard');
+  assert.doesNotThrow(()=>options.guard(new URL('https://github.com/test')),url+' valid https control');
+  assert.throws(()=>options.guard(new URL('http://github.com/test')),url+' should reject http');
+  assert.ok(Number.isFinite(options.deadline)&&options.deadline>0,url+' missing finite deadline');
+ }
+ assert.equal(installerDeadline(2500),30*60*1000);
+ assert.equal(installerDeadline(550*1024*1024),Math.ceil((550*1024*1024/32_000)*1000));
 });

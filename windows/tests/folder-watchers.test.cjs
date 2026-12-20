@@ -56,3 +56,59 @@ test('a pending import survives a reconfigure while its folder stays watched and
  assert.equal(imported.length,1);assert.deepEqual(notices,[]);
  watchers.close();watchers.changed(folder,'late.png');await sleep(400);assert.equal(imported.length,1);assert.equal(watchers.timers.size,0);
 }));
+
+test('FolderWatchers skips symlinked directories and cancels pending timers if replaced by a symlink',async()=>{
+ const watched=[];let symlinked=false,imports=0;
+ const watchers=new FolderWatchers({
+  delay:100,
+  importFile:async()=>{imports++;},imported:()=>{},notify:()=>{},
+  watch:(folder)=>{watched.push(folder);return{on(){},close(){}};},
+  stat:folder=>({isDirectory:()=>true,isSymbolicLink:()=>folder.endsWith('symlink-dir')||(symlinked&&folder.endsWith('real-dir'))})
+ });
+ assert.equal(new FolderWatchers({importFile:()=>{},imported:()=>{},notify:()=>{}}).stat,fs.lstatSync);
+ const warnings=[];const originalWarn=console.warn;console.warn=(...args)=>warnings.push(args.join(' '));
+ try{
+  watchers.configure(['C:\\watch\\symlink-dir','C:\\watch\\real-dir']);
+  assert.deepEqual(watched,['C:\\watch\\real-dir']);
+  assert.ok(warnings.some(line=>line.includes('symlink-dir')&&line.includes('symbolic link')),'skipped symlink folder must be logged');
+  watchers.changed('C:\\watch\\real-dir','pending.png');
+  assert.equal(watchers.timers.size,1);
+  symlinked=true;
+  watchers.configure(['C:\\watch\\real-dir']);
+  assert.equal(watchers.timers.size,0);
+  await sleep(200);
+  assert.equal(imports,0);
+  watchers.close();
+ }finally{console.warn=originalWarn;}
+});
+
+test('FolderWatchers keeps pending timers across transient watch/stat errors while still dropping removed folders',async()=>{
+ let failWatch=false,failStat=false;const imports=[];
+ const watchers=new FolderWatchers({
+  delay:80,
+  importFile:async file=>{imports.push(file);},imported:()=>{},notify:()=>{},
+  watch:()=>{if(failWatch)throw new Error('EBUSY transient');return{on(){},close(){}};},
+  stat:()=>{if(failStat)throw new Error('EACCES transient');return{isDirectory:()=>true,isSymbolicLink:()=>false};}
+ });
+ const originalWarn=console.warn;console.warn=()=>{};
+ try{
+  watchers.configure(['C:\\watch\\flaky']);
+  watchers.changed('C:\\watch\\flaky','one.png');
+  failWatch=true;
+  watchers.configure(['C:\\watch\\flaky']);
+  assert.equal(watchers.timers.size,1,'pending timer must survive transient watch error');
+  await until(()=>imports.length===1);
+
+  failWatch=false;
+  watchers.configure(['C:\\watch\\flaky']);
+  watchers.changed('C:\\watch\\flaky','two.png');
+  failStat=true;
+  watchers.configure(['C:\\watch\\flaky']);
+  assert.equal(watchers.timers.size,1,'pending timer must survive transient stat error');
+  await until(()=>imports.length===2);
+
+  watchers.changed('C:\\watch\\flaky','three.png');
+  watchers.configure([]);
+  assert.equal(watchers.timers.size,0,'pending timer must be canceled when folder is removed');
+ }finally{watchers.close();console.warn=originalWarn;}
+});
