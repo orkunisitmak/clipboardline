@@ -81,3 +81,34 @@ test('FolderWatchers skips symlinked directories and cancels pending timers if r
   watchers.close();
  }finally{console.warn=originalWarn;}
 });
+
+test('FolderWatchers keeps pending timers across transient watch/stat errors while still dropping removed folders',async()=>{
+ let failWatch=false,failStat=false;const imports=[];
+ const watchers=new FolderWatchers({
+  delay:80,
+  importFile:async file=>{imports.push(file);},imported:()=>{},notify:()=>{},
+  watch:()=>{if(failWatch)throw new Error('EBUSY transient');return{on(){},close(){}};},
+  stat:()=>{if(failStat)throw new Error('EACCES transient');return{isDirectory:()=>true,isSymbolicLink:()=>false};}
+ });
+ const originalWarn=console.warn;console.warn=()=>{};
+ try{
+  watchers.configure(['C:\\watch\\flaky']);
+  watchers.changed('C:\\watch\\flaky','one.png');
+  failWatch=true;
+  watchers.configure(['C:\\watch\\flaky']);
+  assert.equal(watchers.timers.size,1,'pending timer must survive transient watch error');
+  await until(()=>imports.length===1);
+
+  failWatch=false;
+  watchers.configure(['C:\\watch\\flaky']);
+  watchers.changed('C:\\watch\\flaky','two.png');
+  failStat=true;
+  watchers.configure(['C:\\watch\\flaky']);
+  assert.equal(watchers.timers.size,1,'pending timer must survive transient stat error');
+  await until(()=>imports.length===2);
+
+  watchers.changed('C:\\watch\\flaky','three.png');
+  watchers.configure([]);
+  assert.equal(watchers.timers.size,0,'pending timer must be canceled when folder is removed');
+ }finally{watchers.close();console.warn=originalWarn;}
+});

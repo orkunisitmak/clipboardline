@@ -21,19 +21,23 @@ class FolderWatchers{
     Object.assign(this,{importFile,imported,notify,closing,watch,stat,exists,delay});this.active=[];this.folders=new Set();this.timers=new Map();
   }
   // A debounced import still pending when the list changes is kept while its
-  // folder stays watched and dropped when the folder stops being watched (for
-  // example the screenshot setting is turned off).
+  // folder stays watched (including on transient stat/watch errors) and dropped
+  // when the folder is removed or skipped as a non-directory/symlink/junction.
   configure(folders){
     for(const watcher of this.active)watcher.close();this.active=[];
     const nextFolders=new Set();
     for(const folder of folders){
+      const key=folderKey(folder);
       try{
         const info=this.stat(folder);
         if(!info.isDirectory()||info.isSymbolicLink?.()){console.warn('Watch folder skipped:',folder,info.isSymbolicLink?.()?'symbolic link or junction':'not a directory');continue;}
         const watcher=this.watch(folder,(_event,name)=>this.changed(folder,name));
         watcher.on('error',error=>{console.warn('Watch folder watcher error:',error?.message||error);});this.active.push(watcher);
-        nextFolders.add(folderKey(folder));
-      }catch(error){console.warn('Watch folder configure error:',error?.message||error);}
+        nextFolders.add(key);
+      }catch(error){
+        console.warn('Watch folder configure error:',error?.message||error);
+        if(this.folders.has(key))nextFolders.add(key);
+      }
     }
     this.folders=nextFolders;
     for(const [file,{key,timer}] of this.timers)if(!this.folders.has(key)){clearTimeout(timer);this.timers.delete(file);}
