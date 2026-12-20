@@ -130,6 +130,11 @@ function trusted(event) {
 }
 function rememberNormalBounds(){if(window&&view!=='shelves'&&!applyingBounds&&!window.isMinimized()){normalBounds=window.getNormalBounds();normalMaximized=window.isMaximized();}}
 function fitNormalBounds(area){const width=Math.min(area.width,normalBounds?.width||1180),height=Math.min(area.height,normalBounds?.height||800);return{width,height,x:Math.min(area.x+area.width-width,Math.max(area.x,normalBounds?.x??Math.round(area.x+(area.width-width)/2))),y:Math.min(area.y+area.height-height,Math.max(area.y,normalBounds?.y??Math.round(area.y+(area.height-height)/2)))};}
+function setOverlayDragPassThrough(active){
+  if(!window||window.isDestroyed())return;
+  try{window.setIgnoreMouseEvents(active);}catch{}
+  if(typeof window.setOpacity==='function'){try{window.setOpacity(active?0:1);}catch{}}
+}
 async function show(next='shelves',event=null,{focus=true,peekMs=0}={}) {
   cancelRecordingTrims();cancelPeekState();
   const reveal=shelfRevealPatch(store.data.settings,next,event);if(reveal)store.modify('setSettings',{patch:reveal});
@@ -157,7 +162,7 @@ async function show(next='shelves',event=null,{focus=true,peekMs=0}={}) {
     const animate=next==='shelves'&&(!window.isVisible()||wasClosing);
     if(animate)await shelfMotion.request('prepare',{hidden:!window.isVisible()});else await shelfMotion.request('reset');
     if(generation!==visibilityGeneration)return;
-    try{window.setIgnoreMouseEvents(false);}catch{}
+    setOverlayDragPassThrough(false);
     const shouldPeek=peeking&&pendingPeekGeneration===generation&&peek.pending&&!window.isFocused?.();
     if(!focus&&shouldPeek&&typeof window.showInactive==='function')window.showInactive();
     else{window.show();if(focus)window.focus();}
@@ -185,7 +190,7 @@ async function hide(restore=true,{autoRetract=false}={}) {
     rememberNormalBounds();const target=previous;viewEvent=null;broadcast({surfaceOnly:true});
     if(view==='shelves'&&window.isVisible())await shelfMotion.request('close');
     if(generation!==visibilityGeneration)return;
-    previous=null;window.hide();
+    previous=null;setOverlayDragPassThrough(false);window.hide();
     if(restore&&target)await native.restore(target).catch(()=>{});
   })();
   hidePromise=operation;
@@ -463,28 +468,24 @@ async function command(action,payload={}) {
     }
     try{
       if(window&&view==='shelves'){
-        try{window.setIgnoreMouseEvents(true);}catch{}
+        setOverlayDragPassThrough(true);
       }
       window.webContents.startDrag({files:batch.files,icon});
     }catch(error){
       if(batch.batch)dragFiles.remove(batch.batch);
       throw error;
     }finally{
-      if(window&&!window.isDestroyed()){
-        try{window.setIgnoreMouseEvents(false);}catch{}
-      }
+      setOverlayDragPassThrough(false);
     }
   }
   else if(action==='dragStartOverlay'){
     if(window&&view==='shelves'){
-      try{window.setIgnoreMouseEvents(true);}catch{}
+      setOverlayDragPassThrough(true);
     }
     result=true;
   }
   else if(action==='dragEndOverlay'){
-    if(window&&!window.isDestroyed()){
-      try{window.setIgnoreMouseEvents(false);}catch{}
-    }
+    setOverlayDragPassThrough(false);
     if(payload.completed&&view==='shelves')void hide(false);
     result=true;
   }
@@ -559,13 +560,13 @@ else app.whenReady().then(async()=>{
   });
   window.on('close',event=>{finishShortcutRecording();if(!closing){event.preventDefault();void hide();}});
   window.on('resize',()=>{if(applyingBounds)return;rememberNormalBounds();broadcast({surfaceOnly:true});});window.on('move',rememberNormalBounds);window.on('maximize',()=>{if(applyingBounds)return;rememberNormalBounds();broadcast({surfaceOnly:true});});window.on('unmaximize',()=>{if(applyingBounds)return;rememberNormalBounds();broadcast({surfaceOnly:true});});
-  window.webContents.on('did-finish-load',()=>{lastBroadcastLibraryRevision=-1;});
+  window.webContents.on('did-finish-load',()=>{lastBroadcastLibraryRevision=-1;setOverlayDragPassThrough(false);});
   ipcMain.handle('clipboardline:state',event=>{trusted(event);return state();});
   ipcMain.on('clipboardline:shelf-motion-finished',(event,value)=>{trusted(event);shelfMotion.acknowledge(value);});
   ipcMain.handle('clipboardline:command',async(event,action,payload)=>{trusted(event);try{return await command(action,payload);}catch(error){notify(error.message);return state({error:error.message});}});
   window.on('blur',()=>{if(shortcutRecording){finishShortcutRecording();broadcast({surfaceOnly:true});}});
   window.on('hide',()=>finishShortcutRecording());
-  window.webContents.on('render-process-gone',()=>finishShortcutRecording());
+  window.webContents.on('render-process-gone',()=>{finishShortcutRecording();setOverlayDragPassThrough(false);});
   window.webContents.on('did-start-navigation',()=>finishShortcutRecording());
   await window.loadURL(entry);
   monitor=native.monitor(()=>{if(!testMode)void readClipboard();},error=>{monitor?.kill();monitor=null;pasteTargets.clear();if(!closing)notify(error.message+' Falling back to bounded clipboard polling.');},focus=>pasteTargets.observe(focus));
