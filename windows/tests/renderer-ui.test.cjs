@@ -770,14 +770,22 @@ test('Actions palette lists Settings exactly once and shows its local shortcut',
 });
 
 test('a recorded image-preview shortcut wins over the built-in undo keys',async()=>{
- const f=fixture();await f.ready();
- await f.key('Space');await f.ready();
- assert.match(f.overlay,/id="preview-dialog"/);
- // Eşleme yokken yerleşik geri alma tuşları Settings'e çevrilmez.
- await f.key('KeyZ',{ctrl:true,shift:true});await f.ready();
- assert.equal(f.state.view,'shelves','no mapping must keep the built-in undo path');
+ const f=fixture({imageDocument:true});await f.ready();
+ // Eşleme yokken yerleşik redo gerçekten çalışır: kırp → undo → redo.
+ await f.key('Space');await f.key('KeyC');
+ await f.pointer('pointerdown',60,30);await f.pointer('pointermove',500,150);await f.pointer('pointerup',500,150);
+ await f.key('Enter');
+ const crop={x:60,y:30,width:440,height:120};
+ assert.deepEqual(f.state.items.find(item=>item.id===f.image).crop,crop);
+ await f.key('KeyZ',{ctrl:true});
+ assert.equal(f.commands.filter(command=>command.action==='saveImage').length,2,'undo must save');
+ assert.equal(f.state.items.find(item=>item.id===f.image).crop,null,'undo must revert the crop');
+ await f.key('KeyZ',{ctrl:true,shift:true});
+ assert.equal(f.commands.filter(command=>command.action==='saveImage').length,3,'built-in redo must run without a mapping');
+ assert.deepEqual(f.state.items.find(item=>item.id===f.image).crop,crop,'redo must restore the crop');
+ assert.equal(f.state.view,'shelves');
  assert.ok(!f.commands.some(entry=>entry.action==='settings'),'no settings without a mapping');
- // Kayıtlı eşleme varsa dal ondan önce çözülür.
+ // Kayıtlı eşleme varsa dal ondan önce çözülür: redo yerine Settings açılır.
  await f.api.command('settings');await f.ready();
  await f.api.command('setSettings',{patch:{localShortcuts:{settings:'Ctrl+Shift+Z'}}});await f.ready();
  await f.api.command('show');await f.ready();
@@ -785,6 +793,7 @@ test('a recorded image-preview shortcut wins over the built-in undo keys',async(
  await f.key('KeyZ',{ctrl:true,shift:true});await f.ready();
  assert.equal(f.state.view,'settings','Ctrl+Shift+Z must open Settings once recorded');
  assert.ok(f.commands.some(entry=>entry.action==='settings'));
+ assert.equal(f.commands.filter(command=>command.action==='saveImage').length,3,'recorded mapping must not redo');
 });
 
 test('shelf page size follows the selected card spacing',async()=>{
