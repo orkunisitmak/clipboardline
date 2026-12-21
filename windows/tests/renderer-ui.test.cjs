@@ -719,6 +719,8 @@ test('shelf style settings render, persist and restyle the shelves',async()=>{
  assert.match(f.main,/data-setting="textCardSize"/);
  assert.match(f.main,/data-setting="cardSpacing"/);
  assert.match(f.main,/data-setting="lineStyle"/);
+ assert.match(f.main,/data-focus="settings-cardSpacing" aria-label="Kart aralığı"/,'screen reader name for spacing');
+ assert.match(f.main,/data-focus="settings-lineStyle" aria-label="Çizgi stili"/,'screen reader name for line style');
  for(const option of ['Uzun','Kısa','Sıkı','Ferah','Eğri','Düz','Gizli'])assert.ok(f.main.includes('>'+option+'<'),'option '+option);
  await f.api.command('setSettings',{patch:{imageCardSize:'tall',textCardSize:'short',cardSpacing:'tight',lineStyle:'straight'}});
  await f.ready();
@@ -727,14 +729,53 @@ test('shelf style settings render, persist and restyle the shelves',async()=>{
  assert.ok(classes.includes('img-tall')&&classes.includes('txt-short')&&classes.includes('gap-tight'),'root classes: '+classes);
  await f.api.command('show');await f.ready();
  assert.ok(f.main.includes('Q 500 32 1000 32'),'straight line markup');
+ const straightSags=[...f.main.matchAll(/--sag:([0-9.]+)px/g)].map(match=>Number(match[1]));
+ assert.ok(straightSags.length>0&&straightSags.every(value=>value===0),'straight style must flatten card offsets: '+JSON.stringify(straightSags));
  await f.api.command('setSettings',{patch:{lineStyle:'hidden'}});await f.ready();
  assert.ok(!f.main.includes('line rope'),'hidden line markup');
  await f.api.command('setSettings',{patch:{lineStyle:'curved'}});await f.ready();
  assert.ok(f.main.includes('line rope')&&!f.main.includes('Q 500 32 1000 32'),'curved line markup');
+ const curvedSags=[...f.main.matchAll(/--sag:([0-9.]+)px/g)].map(match=>Number(match[1]));
+ assert.ok(curvedSags.some(value=>value>0),'curved style must keep the hanging offsets: '+JSON.stringify(curvedSags));
  const {settings}=require('../lib/model.cjs');
  assert.throws(()=>settings({lineStyle:'zigzag'}),/Invalid appearance preference/);
  assert.throws(()=>settings({imageCardSize:'huge'}),/Invalid appearance preference/);
  assert.equal(settings({cardSpacing:'tight'}).cardSpacing,'tight');
+});
+
+test('Ctrl+, inside image markup neither saves the markup nor opens Settings',async()=>{
+ const f=fixture({imageDocument:true});await f.ready();
+ await f.key('Space');await f.ready();
+ await f.key('KeyM');await f.ready();
+ assert.match(f.overlay,/id="markup-canvas"/,'markup editor must be open');
+ const before=f.commands.length;
+ await f.key('Comma',{ctrl:true,key:','});await f.ready();
+ assert.equal(f.state.view,'shelves','Settings must not open from the markup context');
+ assert.ok(!f.commands.slice(before).some(entry=>entry.action==='settings'),'no settings command from markup');
+ assert.ok(!f.commands.slice(before).some(entry=>entry.action==='saveImage'),'Ctrl+, must not flush the markup edit');
+ assert.match(f.overlay,/id="markup-canvas"/,'markup editor stays open');
+});
+
+test('Actions palette lists Settings exactly once and shows its local shortcut',async()=>{
+ const f=fixture();await f.ready();
+ await f.key('KeyK',{ctrl:true});await f.ready();
+ await f.input('modal-query','Settings');await f.ready();
+ const matches=[...f.overlay.matchAll(/data-command="settings"/g)];
+ assert.equal(matches.length,1,'palette must list one plain Settings entry, got '+matches.length);
+ const start=f.overlay.indexOf('data-command="settings"');
+ const end=f.overlay.indexOf('<button',start+1);
+ const slice=f.overlay.slice(start,end===-1?undefined:end);
+ assert.ok(slice.includes('Settings'),'the single entry keeps its title');
+ assert.ok(slice.includes('Ctrl+,'),'the single entry shows the new shortcut: '+slice);
+});
+
+test('shelf page size follows the selected card spacing',async()=>{
+ const f=fixture();await f.ready();
+ assert.match(f.main,/data-page-size="9"/,'24px medium gaps');
+ await f.api.command('setSettings',{patch:{cardSpacing:'spacious'}});await f.ready();
+ assert.match(f.main,/data-page-size="8"/,'40px spacious gaps must fit one fewer card');
+ await f.api.command('setSettings',{patch:{cardSpacing:'tight'}});await f.ready();
+ assert.match(f.main,/data-page-size="9"/,'10px tight gaps');
 });
 
 test('the Windows screenshot import setting is shown in each selected language',async()=>{

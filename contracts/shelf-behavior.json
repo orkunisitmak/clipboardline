@@ -59,7 +59,7 @@
       },
       {
         "id": "windows-shelf-appearance-settings",
-        "macos": "The macOS line keeps fixed PeggedView card metrics; shelf appearance is not user-configurable.",
+        "macos": "The macOS Settings line already offers Small, Medium and Large (Layout.size), so card width is user-configurable; the new Image cards, Text cards, Card spacing and Line style controls have no macOS counterpart yet, so those aspects of the shelf stay fixed.",
         "windows": "Settings > General customizes appearance: Card size (Small/Medium/Large) plus Image cards (Short/Medium/Tall), Text cards (Short/Medium/Tall), Card spacing (Tight/Medium/Spacious) and Line style (Curved/Straight/Hidden).",
         "reason": "Windows-first shelf styling requested for this release. The controls only change card metrics, spacing and the decorative hanging line; selection, keyboard navigation, copy/paste and preview outcomes are unchanged and stay covered by the shared scenarios. A matching macOS settings surface can follow without changing shared behavior."
       }
