@@ -50,6 +50,12 @@
         "macos": "New system screenshots always reach the Images shelf: ScreenshotWatcher follows the screenshot location set in macOS, and Settings has no switch for it.",
         "windows": "New files in the Screenshots known folder (PrtSc, Win+Shift+S, Win+PrtSc; the relocated folder when Pictures is redirected) reach the Images shelf by default. Settings > General > Import Windows screenshots (watchSystemScreenshots, on by default) turns this off; folders the user added under Watch image folders stay watched either way.",
         "reason": "Both platforms import system screenshots by default. On macOS this is what the app started as and it has never had a switch. On Windows, Snipping Tool and Win+PrtSc can also copy the capture, so a user who already collects images from the clipboard can keep only that source. User impact: a Windows user can turn system screenshot import off in Settings; a Mac user cannot."
+      },
+      {
+        "id": "windows-settings-local-shortcut",
+        "macos": "The macOS keymap has no dedicated Settings shortcut yet; Settings opens from the window controls.",
+        "windows": "The local default Ctrl+, opens Settings from the shelves, Library and previews. It appears in Settings > Keyboard shortcuts and can be recorded or turned off like any other local shortcut.",
+        "reason": "An in-app convenience shortcut added on Windows first so Settings does not require the tray or a right-click. Shelf selection, navigation and copy outcomes are unchanged. A matching macOS Command+, row can follow in the shortcut recorder without changing shared behavior."
       }
     ],
     "sharedBehaviors": [

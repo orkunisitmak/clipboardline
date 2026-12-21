@@ -1349,3 +1349,18 @@ test('Action Palette finds both English and Turkish Settings History commands in
  assert.match(f.main,/data-retention="text"/);
  assert.match(f.main,/data-retention="link"/);
 });
+
+
+test('Ctrl+, opens Settings from the shelves and the Library',async()=>{
+ const f=fixture();await f.ready();
+ assert.equal(f.state.view,'shelves');
+ await f.key('Comma',{ctrl:true,key:','});await f.ready();
+ assert.equal(f.state.view,'settings','Ctrl+, must open Settings on the shelves');
+ assert.ok(f.commands.some(entry=>entry.action==='settings'));
+ await f.api.command('library');await f.ready();
+ await f.key('Comma',{ctrl:true,key:','});await f.ready();
+ assert.equal(f.state.view,'settings','Ctrl+, must open Settings from the Library');
+ await f.api.command('settings');await f.ready();
+ await f.click('settings-tab',{tab:'shortcuts'});await f.ready();
+ assert.match(f.main,/id="settings-record-local-settings"[^>]*>Ctrl\+,</,'the shortcuts grid must list the default');
+});
