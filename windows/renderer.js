@@ -47,7 +47,9 @@ let receivedLibraryState=false,pendingInitialSurface=null,initialLibraryRefresh=
 function languageCode(){const configured=state.settings.language||'system',code=configured==='system'?(typeof navigator!=='undefined'?navigator.language:'en'):configured;if(/^pt/i.test(code))return'pt-BR';if(/^zh/i.test(code))return'zh-Hans';return String(code).split('-')[0];}
 // Dates use the language chosen in Settings; System keeps the Windows display format.
 const dateLocale=()=>{const configured=state.settings.language||'system';return configured==='system'?undefined:configured;};
-const t = text => window.clipboardLineTranslations?.[languageCode()]?.[text] || (languageCode()==='tr'?TR[text]:null) || text;
+// "Select item 1".."Select item 9" are built as literal labels; route them
+// through the shared %d catalog entry so every language formats the number.
+const t = text => {const value=String(text??'');const slot=/^Select item (\d+)$/.exec(value);if(slot)return localizedFormat('Select item %d',Number(slot[1]));return window.clipboardLineTranslations?.[languageCode()]?.[value] || (languageCode()==='tr'?TR[value]:null) || value;};
 const esc = value => String(value ?? '').replace(/[&<>"']/g,ch=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[ch]));
 const attr = esc;
 // Match the Mac folding (.diacriticInsensitive, .widthInsensitive): only the

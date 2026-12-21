@@ -674,6 +674,28 @@ test('Settings and Actions show localized copy in the rendered UI',async()=>{
  for(const key of ['Search actions…','Browse','Run'])assert.ok(f.overlay.includes(tr[key]),key);
 });
 
+test('quick-selection action titles follow the selected language everywhere',async()=>{
+ const f=fixture();await f.ready();const tr=require('../locales.js').tr;
+ f.api.emit({settings:{...f.state.settings,language:'tr'}});await f.ready();
+ await f.api.command('settings');await f.ready();
+ await f.click('settings-tab',{tab:'shortcuts'});await f.ready();
+ for(let slot=1;slot<=9;slot++){
+  const localized=tr['Select item %d'].replace('%d',String(slot));
+  assert.ok(f.main.includes(localized),'Settings row '+slot+' must show '+localized);
+  assert.ok(!f.main.includes('Select item '+slot),'Settings row '+slot+' must not stay English');
+ }
+ await f.key('KeyK',{ctrl:true});await f.ready();
+ for(let slot=1;slot<=3;slot++){
+  const localized=tr['Select item %d'].replace('%d',String(slot));
+  assert.ok(f.overlay.includes(localized),'palette '+slot);
+  assert.ok(!f.overlay.includes('Select item '+slot),'palette '+slot+' must not stay English');
+ }
+ await f.key('Escape');await f.ready();
+ await f.click('record-local',{keyAction:'select1'});await f.ready();
+ assert.ok(f.overlay.includes(tr['Select item %d'].replace('%d','1')),'record dialog');
+ assert.ok(!f.overlay.includes('Select item 1'),'record dialog must not stay English');
+});
+
 test('the Windows screenshot import setting is shown in each selected language',async()=>{
  const f=fixture();await f.ready();const catalogs=require('../locales.js');await f.api.command('settings');await f.ready();
  for(const language of ['az','es','fr','ja','ko','pt-BR','tr','zh-Hans']){
