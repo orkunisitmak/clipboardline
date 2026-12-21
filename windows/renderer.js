@@ -936,7 +936,9 @@ document.addEventListener('keydown',async event=>{
   const editingAction=resolveShortcut(shortcut,'imageMarkup');
   if(editingAction&&Object.hasOwn(MARKUP_TOOLS,editingAction)){event.preventDefault();ui.editor.tool=MARKUP_TOOLS[editingAction];ui.editor.selected=null;renderOverlay();return;}
  }
- if(ui.preview&&!ui.editor&&item(ui.preview)?.kind==='image'&&ctrl&&!event.altKey&&event.key.toLowerCase()==='z'){event.preventDefault();await undoImagePreview(event.shiftKey);return;}
+ // An explicit recorded mapping wins over the built-in preview undo keys;
+// with no mapping the undo/redo behavior stays exactly as before.
+ if(ui.preview&&!ui.editor&&item(ui.preview)?.kind==='image'&&ctrl&&!event.altKey&&event.key.toLowerCase()==='z'&&!resolveShortcut(shortcut,'imagePreview')){event.preventDefault();await undoImagePreview(event.shiftKey);return;}
  const context=shortcutContext();let action=resolveShortcut(shortcut,context);
  // macOS routes a markup key to image-preview browsing only after its canvas
  // tools have declined it; the same order keeps custom tool keys authoritative.

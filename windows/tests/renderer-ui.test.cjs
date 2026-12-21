@@ -769,6 +769,24 @@ test('Actions palette lists Settings exactly once and shows its local shortcut',
  assert.ok(slice.includes('Ctrl+,'),'the single entry shows the new shortcut: '+slice);
 });
 
+test('a recorded image-preview shortcut wins over the built-in undo keys',async()=>{
+ const f=fixture();await f.ready();
+ await f.key('Space');await f.ready();
+ assert.match(f.overlay,/id="preview-dialog"/);
+ // Eşleme yokken yerleşik geri alma tuşları Settings'e çevrilmez.
+ await f.key('KeyZ',{ctrl:true,shift:true});await f.ready();
+ assert.equal(f.state.view,'shelves','no mapping must keep the built-in undo path');
+ assert.ok(!f.commands.some(entry=>entry.action==='settings'),'no settings without a mapping');
+ // Kayıtlı eşleme varsa dal ondan önce çözülür.
+ await f.api.command('settings');await f.ready();
+ await f.api.command('setSettings',{patch:{localShortcuts:{settings:'Ctrl+Shift+Z'}}});await f.ready();
+ await f.api.command('show');await f.ready();
+ await f.key('Space');await f.ready();
+ await f.key('KeyZ',{ctrl:true,shift:true});await f.ready();
+ assert.equal(f.state.view,'settings','Ctrl+Shift+Z must open Settings once recorded');
+ assert.ok(f.commands.some(entry=>entry.action==='settings'));
+});
+
 test('shelf page size follows the selected card spacing',async()=>{
  const f=fixture();await f.ready();
  assert.match(f.main,/data-page-size="9"/,'24px medium gaps');
