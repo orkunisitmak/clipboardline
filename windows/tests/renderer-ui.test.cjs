@@ -696,6 +696,47 @@ test('quick-selection action titles follow the selected language everywhere',asy
  assert.ok(!f.overlay.includes('Select item 1'),'record dialog must not stay English');
 });
 
+test('Ctrl+, opens Settings from the shelves and the Library',async()=>{
+ const f=fixture();await f.ready();
+ assert.equal(f.state.view,'shelves');
+ await f.key('Comma',{ctrl:true,key:','});await f.ready();
+ assert.equal(f.state.view,'settings','Ctrl+, must open Settings on the shelves');
+ assert.ok(f.commands.some(entry=>entry.action==='settings'));
+ await f.api.command('library');await f.ready();
+ await f.key('Comma',{ctrl:true,key:','});await f.ready();
+ assert.equal(f.state.view,'settings','Ctrl+, must open Settings from the Library');
+ await f.api.command('settings');await f.ready();
+ await f.click('settings-tab',{tab:'shortcuts'});await f.ready();
+ assert.match(f.main,/id="settings-record-local-settings"[^>]*>Ctrl\+,</,'the shortcuts grid must list the default');
+});
+
+test('shelf style settings render, persist and restyle the shelves',async()=>{
+ const f=fixture();await f.ready();
+ await f.api.command('settings');await f.ready();
+ f.api.emit({settings:{...f.state.settings,language:'tr'}});await f.ready();
+ for(const label of ['Görsel kartları','Metin kartları','Kart aralığı','Çizgi stili'])assert.ok(f.main.includes(label),'row '+label);
+ assert.match(f.main,/data-setting="imageCardSize"/);
+ assert.match(f.main,/data-setting="textCardSize"/);
+ assert.match(f.main,/data-setting="cardSpacing"/);
+ assert.match(f.main,/data-setting="lineStyle"/);
+ for(const option of ['Uzun','Kısa','Sıkı','Ferah','Eğri','Düz','Gizli'])assert.ok(f.main.includes('>'+option+'<'),'option '+option);
+ await f.api.command('setSettings',{patch:{imageCardSize:'tall',textCardSize:'short',cardSpacing:'tight',lineStyle:'straight'}});
+ await f.ready();
+ assert.equal(f.state.settings.imageCardSize,'tall');
+ const classes=f.nodes.get('app').className;
+ assert.ok(classes.includes('img-tall')&&classes.includes('txt-short')&&classes.includes('gap-tight'),'root classes: '+classes);
+ await f.api.command('show');await f.ready();
+ assert.ok(f.main.includes('Q 500 32 1000 32'),'straight line markup');
+ await f.api.command('setSettings',{patch:{lineStyle:'hidden'}});await f.ready();
+ assert.ok(!f.main.includes('line rope'),'hidden line markup');
+ await f.api.command('setSettings',{patch:{lineStyle:'curved'}});await f.ready();
+ assert.ok(f.main.includes('line rope')&&!f.main.includes('Q 500 32 1000 32'),'curved line markup');
+ const {settings}=require('../lib/model.cjs');
+ assert.throws(()=>settings({lineStyle:'zigzag'}),/Invalid appearance preference/);
+ assert.throws(()=>settings({imageCardSize:'huge'}),/Invalid appearance preference/);
+ assert.equal(settings({cardSpacing:'tight'}).cardSpacing,'tight');
+});
+
 test('the Windows screenshot import setting is shown in each selected language',async()=>{
  const f=fixture();await f.ready();const catalogs=require('../locales.js');await f.api.command('settings');await f.ready();
  for(const language of ['az','es','fr','ja','ko','pt-BR','tr','zh-Hans']){
@@ -1348,19 +1389,4 @@ test('Action Palette finds both English and Turkish Settings History commands in
  assert.equal(f.state.view,'settings');
  assert.match(f.main,/data-retention="text"/);
  assert.match(f.main,/data-retention="link"/);
-});
-
-
-test('Ctrl+, opens Settings from the shelves and the Library',async()=>{
- const f=fixture();await f.ready();
- assert.equal(f.state.view,'shelves');
- await f.key('Comma',{ctrl:true,key:','});await f.ready();
- assert.equal(f.state.view,'settings','Ctrl+, must open Settings on the shelves');
- assert.ok(f.commands.some(entry=>entry.action==='settings'));
- await f.api.command('library');await f.ready();
- await f.key('Comma',{ctrl:true,key:','});await f.ready();
- assert.equal(f.state.view,'settings','Ctrl+, must open Settings from the Library');
- await f.api.command('settings');await f.ready();
- await f.click('settings-tab',{tab:'shortcuts'});await f.ready();
- assert.match(f.main,/id="settings-record-local-settings"[^>]*>Ctrl\+,</,'the shortcuts grid must list the default');
 });

@@ -56,6 +56,12 @@
         "macos": "The macOS keymap has no dedicated Settings shortcut yet; Settings opens from the window controls.",
         "windows": "The local default Ctrl+, opens Settings from the shelves, Library and previews. It appears in Settings > Keyboard shortcuts and can be recorded or turned off like any other local shortcut.",
         "reason": "An in-app convenience shortcut added on Windows first so Settings does not require the tray or a right-click. Shelf selection, navigation and copy outcomes are unchanged. A matching macOS Command+, row can follow in the shortcut recorder without changing shared behavior."
+      },
+      {
+        "id": "windows-shelf-appearance-settings",
+        "macos": "The macOS line keeps fixed PeggedView card metrics; shelf appearance is not user-configurable.",
+        "windows": "Settings > General customizes appearance: Card size (Small/Medium/Large) plus Image cards (Short/Medium/Tall), Text cards (Short/Medium/Tall), Card spacing (Tight/Medium/Spacious) and Line style (Curved/Straight/Hidden).",
+        "reason": "Windows-first shelf styling requested for this release. The controls only change card metrics, spacing and the decorative hanging line; selection, keyboard navigation, copy/paste and preview outcomes are unchanged and stay covered by the shared scenarios. A matching macOS settings surface can follow without changing shared behavior."
       }
     ],
     "sharedBehaviors": [
