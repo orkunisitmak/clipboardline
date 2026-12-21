@@ -16,7 +16,7 @@ const DEFAULTS = Object.freeze({
   shortcuts: {toggle: 'Control+Alt+T', search: 'Control+Alt+S', library:'', copyLatest:'', screenshot: 'Control+Alt+A'},
   localShortcuts: {},
   autoCheckUpdates: true, watchFolders: [], watchSystemScreenshots: true, openAfterScreenshot: true,
-  theme:'soft', cardSize:'medium', sounds:false, launchAtLogin:false, language:'system',indexImages:true,
+  theme:'soft', cardSize:'medium', imageCardSize:'medium', textCardSize:'medium', cardSpacing:'medium', lineStyle:'curved', sounds:false, launchAtLogin:false, language:'system',indexImages:true,
   libraryListMode:false,libraryInspectorVisible:true,librarySidebarVisible:true,librarySidebarWidth:220,libraryInspectorWidth:300,
   libraryListColumns:{title:300,kind:80,tags:150,created:130},recentPinFolderIds:[]
 });
@@ -73,8 +73,8 @@ function settings(patch, previous = DEFAULTS) {
     } else if(['librarySidebarWidth','libraryInspectorWidth'].includes(key)) {
       const [low,high]=key==='librarySidebarWidth'?[180,320]:[270,400];
       if(!Number.isInteger(value)||value<low||value>high)fail('Invalid library panel width');out[key]=value;
-    } else if (['theme','cardSize','language'].includes(key)) {
-      const values={theme:['soft','neutral'],cardSize:['small','medium','large'],language:['system','en','tr','es','fr','pt-BR','az','zh-Hans','ja','ko']};
+    } else if (['theme','cardSize','imageCardSize','textCardSize','cardSpacing','lineStyle','language'].includes(key)) {
+      const values={theme:['soft','neutral'],cardSize:['small','medium','large'],imageCardSize:['short','medium','tall'],textCardSize:['short','medium','tall'],cardSpacing:['tight','medium','spacious'],lineStyle:['curved','straight','hidden'],language:['system','en','tr','es','fr','pt-BR','az','zh-Hans','ja','ko']};
       if(!values[key].includes(value))fail('Invalid appearance preference');out[key]=value;
     } else if (key === 'watchFolders') {
       if (!Array.isArray(value) || value.length > 20 || value.some(v => typeof v !== 'string' || !path.isAbsolute(v) || v.length > 4096)) fail('Invalid watched folder');
