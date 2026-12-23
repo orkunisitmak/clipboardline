@@ -199,3 +199,14 @@ test('a copy waiting its turn sees the setting turned off, and a capture taken o
   assert.equal(await recopyEditedCapture({settings:s.data.settings,item:first,items:s.data.items,last:{id:first.id,sequence:3},current:3,write,warn:()=>{}}),false);
   assert.deepEqual(written,[first.id]);
 }));
+
+test('a paste that starts while the clipboard state is read wins quietly even when that state is unknown',()=>fixture(async s=>{
+  s.modify('setSettings',{patch:{copyNewCaptures:true}});
+  const written=[],notices=[];let pasting=false;
+  const item=s.insert('image',png);
+  const copied=await copyNewCapture({settings:s.data.settings,item,items:s.data.items,write:async selected=>{written.push(selected[0].id);},pasting:()=>pasting,
+    clipboardChanged:async()=>{pasting=true;return null;},warn:()=>{},failed:text=>notices.push(text)});
+  assert.equal(copied,false);
+  assert.deepEqual(written,[]);
+  assert.deepEqual(notices,[],'no notice that would open the shelves and cancel the paste');
+}));

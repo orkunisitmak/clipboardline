@@ -37,8 +37,10 @@ async function copyNewCapture({settings,item,items,write,pasting=false,clipboard
   const attempt=async()=>{
     if(!eligible())return 'skipped';
     let changed=null;try{changed=await clipboardChanged();}catch{}
+    // A paste or a later copy that started meanwhile wins quietly, before an unknown state is reported.
+    if(!eligible())return 'skipped';
     if(changed===null||changed===undefined)return 'failed';
-    if(changed||!eligible())return 'skipped';
+    if(changed)return 'skipped';
     try{await write([item]);order?.copied(turn);return 'copied';}
     catch(error){warn('New capture copy error:',error?.message||error);return 'failed';}
   };
