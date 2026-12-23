@@ -8,6 +8,8 @@
 // may be a function, so a paste that starts while a copy waits is seen as well.
 // `clipboardChanged` reports whether something else (the user, another app or a
 // direct paste) wrote the clipboard after the capture arrived; that choice wins.
+// null (or an error) means the clipboard state is unknown: the copy is skipped and
+// reported, so the user does not paste the old clipboard unaware.
 const PASTE_SETTLE_MS=1000;
 // Captures copy after their shelves open, and an earlier capture's opening can
 // finish last. Each capture takes a turn when it arrives; once a later one has
@@ -34,8 +36,8 @@ async function copyNewCapture({settings,item,items,write,pasting=false,clipboard
   // The notice waits outside the queue, so a slow notice never holds up the next copy.
   const attempt=async()=>{
     if(!eligible())return 'skipped';
-    // An unknown clipboard state does not hold the copy back.
-    let changed=false;try{changed=await clipboardChanged();}catch{}
+    let changed=null;try{changed=await clipboardChanged();}catch{}
+    if(changed===null||changed===undefined)return 'failed';
     if(changed||!eligible())return 'skipped';
     try{await write([item]);order?.copied(turn);return 'copied';}
     catch(error){warn('New capture copy error:',error?.message||error);return 'failed';}

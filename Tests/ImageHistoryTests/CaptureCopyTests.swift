@@ -177,6 +177,21 @@ import XCTest
         XCTAssertEqual(copied.count, 1)
     }
 
+    func testGuardedWriteLeavesALaterCopyAndReportsItsOwnChangeCount() throws {
+        let board = NSPasteboard(name: .init("capture-copy-guard-\(UUID())")); defer { board.releaseGlobally() }
+        board.clearContents(); board.setString("before", forType: .string)
+        let expected = board.changeCount
+        board.clearContents(); board.setString("copied by another app", forType: .string)
+        XCTAssertEqual(ClipboardTransfer.write(ClipboardTransfer.textItems(["capture"]), to: board, unlessChangedFrom: expected), .changedMeanwhile)
+        XCTAssertEqual(board.string(forType: .string), "copied by another app", "The later copy is not cleared")
+        let current = board.changeCount
+        guard case let .written(changeCount) = ClipboardTransfer.write(ClipboardTransfer.textItems(["capture"]), to: board, unlessChangedFrom: current) else {
+            return XCTFail("An unchanged pasteboard takes the write")
+        }
+        XCTAssertEqual(board.string(forType: .string), "capture")
+        XCTAssertEqual(changeCount, board.changeCount, "The recorded count is the write's own")
+    }
+
     func testNewCaptureLeavesAnOpenEditAlone() throws {
         let f = try SyntheticFixture(); defer { f.cleanup() }
         var copied: [URL] = []

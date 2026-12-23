@@ -161,8 +161,8 @@ async function show(next='shelves',event=null,{focus=true,peekMs=0}={}) {
     try{window.setIgnoreMouseEvents(false);}catch{}
     const shouldPeek=peeking&&pendingPeekGeneration===generation&&peek.pending&&!window.isFocused?.();
     if(!focus&&shouldPeek&&typeof window.showInactive==='function')window.showInactive();
-    // A notice (focus:false without a peek) opens the shelves without taking keyboard focus.
-    else if(!focus&&!peekMs&&typeof window.showInactive==='function')window.showInactive();
+    // focus:false never takes keyboard focus, also when a pending peek was canceled.
+    else if(!focus&&typeof window.showInactive==='function')window.showInactive();
     else{window.show();if(focus)window.focus();}
     if(shouldPeek&&!window.isFocused?.())peek.commitPending(generation,peekMs);
     else peek.clearPending(generation);
@@ -240,22 +240,25 @@ async function enrich(id,{refresh=false}={}) {
 // succeeds forgets the last capture copy. A write that fails leaves the record.
 let appClipboardWrites=0;
 async function writeClipboard(selected){appClipboardWrites++;await writeClipboardItems(selected);lastCaptureCopy=null;}
+// The clipboard already holds the items when the copy history is saved, so a failed
+// save is logged instead of turning a done copy into a failed one.
+function markCopied(selected){try{store.markCopied(selected.filter(item=>store.data.items.includes(item)).map(item=>item.id));}catch(error){console.warn('Copy history could not be saved:',error?.message||error);}}
 async function writeClipboardItems(selected) {
   if(!selected.length)throw new Error('Select an item first');
   const images=selected.filter(item=>item.kind==='image');
   const values=selected.filter(item=>item.kind!=='image').map(item=>item.kind==='link'?item.url:item.text);
   if(images.some(item=>item.recording)){
     await copyFiles({files:images.map(item=>store.mediaPath(item.id)),marker:copyMarker.toString('base64'),text:values.join('\n\n')});
-    ownFingerprint=(await clipboardContent())?.fingerprint||'';store.markCopied(selected.filter(item=>store.data.items.includes(item)).map(item=>item.id));return;
+    ownFingerprint=(await clipboardContent())?.fingerprint||'';markCopied(selected);return;
   }
   if(images.length>1){
     await native.copyImages({files:images.map(item=>store.mediaPath(item.id)),marker:copyMarker.toString('base64'),text:values.join('\n\n')});
-    ownFingerprint=(await clipboardContent())?.fingerprint||'';store.markCopied(selected.filter(item=>store.data.items.includes(item)).map(item=>item.id));return;
+    ownFingerprint=(await clipboardContent())?.fingerprint||'';markCopied(selected);return;
   }
   const data={'web application/x.clipboardline':new Blob([copyMarker])};if(values.length)data['text/plain']=new Blob([values.join('\n\n')],{type:'text/plain'});
   if(images.length){const image=nativeImage.createFromPath(store.mediaPath(images[0].id));if(image.isEmpty())throw new Error('Image unavailable');data['image/png']=new Blob([image.toPNG()],{type:'image/png'});}
   await clipboard.write([new ClipboardItem(data)]);
-  ownFingerprint=(await clipboardContent())?.fingerprint||'';store.markCopied(selected.filter(item=>store.data.items.includes(item)).map(item=>item.id));
+  ownFingerprint=(await clipboardContent())?.fingerprint||'';markCopied(selected);
 }
 // A failed copy must not go unseen: hidden shelves open without taking focus, and a
 // peek stops counting down, so the shelves stay until the user dismisses them.
@@ -288,7 +291,7 @@ async function writeCaptureCopy(items){
 function copyCapture(item,arrival){return copyNewCapture({settings:()=>store.data.settings,item,items:store.data.items,
   write:writeCaptureCopy,
   pasting:()=>arrival.pasting||pastingNow(),order:captureTurns,turn:arrival.turn,failed:captureNotCopied,
-  clipboardChanged:async()=>{const [then,now]=await Promise.all([arrival.sequence,clipboardSequenceNow()]);return then!==null&&now!==null&&now!==then&&now!==ownCaptureSequence;}})
+  clipboardChanged:async()=>{const [then,now]=await Promise.all([arrival.sequence,clipboardSequenceNow()]);if(then===null||now===null)return null;return now!==then&&now!==ownCaptureSequence;}})
   .catch(error=>{console.warn('New capture copy error:',error?.message||error);return false;});}
 // Saving a crop or markup on the capture that was just copied copies the edited image.
 async function recopyEdited(id){
@@ -450,7 +453,7 @@ async function command(action,payload={}) {
   message='';let result;
   if(action==='beginShortcutRecording')startShortcutRecording(payload.token);
   else if(action==='endShortcutRecording'){if(typeof payload.token==='string')finishShortcutRecording(payload.token);}
-  else if(modelActions.has(action)){if(action==='saveImage'){if(typeof payload.dataUrl!=='string'||payload.dataUrl.length>90_000_000||!/^data:image\/png;base64,/i.test(payload.dataUrl))throw new Error('Invalid edited image');const comma=payload.dataUrl.indexOf(',');if(!withinPixelLimit(Buffer.from(payload.dataUrl.slice(comma+1,comma+1+65536),'base64'),80_000_000))throw new Error('Invalid edited image');const decoded=nativeImage.createFromDataURL(payload.dataUrl);if(decoded.isEmpty()||decoded.getSize().width*decoded.getSize().height>80_000_000)throw new Error('Invalid edited image');}result=store.modify(action,payload);if(action==='saveImage'){queueOCR(payload.id);void recopyEdited(payload.id).catch(error=>console.warn('Edited capture copy error:',error?.message||error));}if(['saveImage','remove','delete','emptyTrash','trash','trashUndoably','undoTrash','restore','undo','cleanup','clearUnsavedHistory'].includes(action))refreshImageSearch();if(action==='remove'||action==='trash'||action==='trashUndoably'||action==='delete'||action==='emptyTrash'||action==='clearUnsavedHistory')viewEvent={removedIds:['clearUnsavedHistory','emptyTrash','trash','trashUndoably'].includes(action)||action==='delete'&&Array.isArray(result?.ids)?result.ids:payload.ids||[payload.id],serial:crypto.randomUUID()};}
+  else if(modelActions.has(action)){if(action==='saveImage'){if(typeof payload.dataUrl!=='string'||payload.dataUrl.length>90_000_000||!/^data:image\/png;base64,/i.test(payload.dataUrl))throw new Error('Invalid edited image');const comma=payload.dataUrl.indexOf(',');if(!withinPixelLimit(Buffer.from(payload.dataUrl.slice(comma+1,comma+1+65536),'base64'),80_000_000))throw new Error('Invalid edited image');const decoded=nativeImage.createFromDataURL(payload.dataUrl);if(decoded.isEmpty()||decoded.getSize().width*decoded.getSize().height>80_000_000)throw new Error('Invalid edited image');}result=store.modify(action,payload);if(action==='saveImage'){queueOCR(payload.id);await recopyEdited(payload.id).catch(error=>console.warn('Edited capture copy error:',error?.message||error));}if(['saveImage','remove','delete','emptyTrash','trash','trashUndoably','undoTrash','restore','undo','cleanup','clearUnsavedHistory'].includes(action))refreshImageSearch();if(action==='remove'||action==='trash'||action==='trashUndoably'||action==='delete'||action==='emptyTrash'||action==='clearUnsavedHistory')viewEvent={removedIds:['clearUnsavedHistory','emptyTrash','trash','trashUndoably'].includes(action)||action==='delete'&&Array.isArray(result?.ids)?result.ids:payload.ids||[payload.id],serial:crypto.randomUUID()};}
   else if(action==='show'||action==='search')await show('shelves',action==='search'?{search:true}:null);
   else if(action==='hide'){if(pastePromise){pasteGeneration++;cancelNativePaste();}await hide();}
   else if(action==='library'||action==='settings')await show(action);

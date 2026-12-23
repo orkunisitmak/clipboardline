@@ -992,7 +992,7 @@ final class Line: ObservableObject {
             return nil
         }
         if notice == nil { notice = earlierNotice }
-        if copiesThis, pasteboardChangeCount() == changeCountAtArrival { copyCapture(id, failure: L("The new screenshot was not copied")) }
+        if copiesThis { copyCapture(id, unlessChangedFrom: changeCountAtArrival, failure: L("The new screenshot was not copied")) }
         return id
     }
 
@@ -1008,17 +1008,36 @@ final class Line: ObservableObject {
         guard copiesNewCaptures, let last = lastCaptureCopy, last.id == id,
               pasteboardChangeCount() == last.changeCount else { return }
         guard items.contains(where: { $0.id == id && !$0.falling }) else { lastCaptureCopy = nil; return }
-        copyCapture(id, failure: L("The edited screenshot was not copied"))
+        copyCapture(id, unlessChangedFrom: last.changeCount, failure: L("The edited screenshot was not copied"))
     }
 
     /// A capture arriving in the background leaves an open edit alone: it is
     /// never the card being edited, so nothing needs saving first.
-    private func copyCapture(_ id: UUID, failure: String) {
-        if copyItems(items.filter { $0.id == id && !$0.falling }, savingEdits: false) {
-            lastCaptureCopy = (id, pasteboardChangeCount())
+    /// Copies the capture only while the pasteboard is unchanged since
+    /// `expected`, checked right before the write, and records the change
+    /// count of that write as the capture's own.
+    private func copyCapture(_ id: UUID, unlessChangedFrom expected: Int, failure: String) {
+        let images = items.filter { $0.id == id && !$0.falling }
+        let result: ClipboardTransfer.GuardedWrite
+        if images.isEmpty { result = .failed }
+        else if let copyImageOverride {
+            if pasteboardChangeCount() != expected { result = .changedMeanwhile }
+            else {
+                do { try images.forEach { try copyImageOverride($0.url) }; result = .written(changeCount: pasteboardChangeCount()) }
+                catch { result = .failed }
+            }
         } else {
+            do { result = ClipboardTransfer.write(try ClipboardTransfer.imageItems(images.map(\.url)), unlessChangedFrom: expected) }
+            catch { result = .failed }
+        }
+        switch result {
+        case let .written(changeCount):
+            recordCopy(images); lastCaptureCopy = (id, changeCount)
+        case .changedMeanwhile:
+            break // Something copied since then stays on the clipboard.
+        case .failed:
             // An earlier capture's copy may still be on the clipboard; keep its
-            // record, since changeCount already guards against later copies.
+            // record, since the change count already guards against later copies.
             notice = failure; onCaptureNotCopied(failure)
         }
     }
@@ -1104,6 +1123,10 @@ final class Line: ObservableObject {
                 }
             } catch { notice = L("Could not copy selected items"); return false }
         }
+        recordCopy(images)
+        return true
+    }
+    private func recordCopy(_ images: [Pegged]) {
         let id = images.first!.id
         copiedID = id
         try? library?.markCopied(images.map(\.id))
@@ -1112,7 +1135,6 @@ final class Line: ObservableObject {
         DispatchQueue.main.asyncAfter(deadline: .now() + 1.2) { [weak self] in
             if self?.copyFeedbackGeneration == generation { self?.copiedID = nil }
         }
-        return true
     }
 
     func open(_ id: UUID) {

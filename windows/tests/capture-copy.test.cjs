@@ -149,9 +149,12 @@ test('a copy the user makes after a capture arrives is not replaced by that capt
   const second=s.insert('image',Buffer.concat([png,Buffer.from([1])]));
   assert.equal(await copy(second),true);
   const third=s.insert('image',Buffer.concat([png,Buffer.from([2])]));
-  const unknown=await copyNewCapture({settings:s.data.settings,item:third,items:s.data.items,write,order,turn:order.arrive(),clipboardChanged:async()=>{throw new Error('monitor unavailable');},warn:()=>{}});
-  assert.equal(unknown,true,'an unknown clipboard state does not hold the copy back');
-  assert.deepEqual(written,[second.id,third.id]);
+  const unknown=await copyNewCapture({settings:s.data.settings,item:third,items:s.data.items,write,order,turn:order.arrive(),clipboardChanged:async()=>{throw new Error('monitor unavailable');},warn:()=>{},failed:text=>notices.push(text)});
+  assert.equal(unknown,false,'an unknown clipboard state skips the copy');
+  assert.deepEqual(notices,['The new screenshot was not copied'],'and says so, so the old clipboard is not pasted unaware');
+  const unknownNull=await copyNewCapture({settings:s.data.settings,item:third,items:s.data.items,write,order,turn:order.arrive(),clipboardChanged:async()=>null,warn:()=>{},failed:text=>notices.push(text)});
+  assert.equal(unknownNull,false);
+  assert.deepEqual(written,[second.id]);
 }));
 
 test('cropping the capture that was just copied copies the cropped image while that copy is still on the clipboard',()=>fixture(async s=>{
