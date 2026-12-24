@@ -6,7 +6,7 @@ const fs=require('node:fs');
 const os=require('node:os');
 const path=require('node:path');
 const {Store}=require('../lib/model.cjs');
-const {captureOrder,copyNewCapture,recopyEditedCapture,PASTE_SETTLE_MS}=require('../lib/capture-copy.cjs');
+const {captureOrder,clipboardChangedSince,copyNewCapture,ownCopySequence,recopyEditedCapture,PASTE_SETTLE_MS}=require('../lib/capture-copy.cjs');
 
 const png=Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVQIHWP4z8DwHwAFgAI/ScLbtAAAAABJRU5ErkJggg==','base64');
 function fixture(fn){const dir=fs.mkdtempSync(path.join(os.tmpdir(),'clipboardline-capture-copy-'));return Promise.resolve().then(()=>fn(new Store(dir,{clock:()=>1000}),dir)).finally(()=>fs.rmSync(dir,{recursive:true,force:true}));}
@@ -168,7 +168,10 @@ test('cropping the capture that was just copied copies the cropped image while t
   assert.equal(await recopy(capture,last,8),false,'something else was copied after the capture');
   assert.equal(await recopy(other,last,7),false,'only the capture that was copied');
   assert.equal(await recopy(capture,null,7),false,'nothing was copied automatically');
-  assert.equal(await recopy(capture,{id:capture.id,sequence:null},null),false,'an unknown clipboard state leaves it alone');
+  assert.deepEqual(notices,[]);
+  assert.equal(await recopy(capture,{id:capture.id,sequence:null},7),false,'a copy that could not be checked is left alone');
+  assert.equal(await recopy(capture,last,null),false,'an unknown clipboard state leaves it alone');
+  assert.deepEqual(notices.splice(0),['The edited screenshot was not copied','The edited screenshot was not copied'],'and the user hears that the edit is not on the clipboard');
   s.modify('setSettings',{patch:{copyNewCaptures:false}});
   assert.equal(await recopy(capture,last,7),false,'the setting was turned off');
   s.modify('setSettings',{patch:{copyNewCaptures:true}});
@@ -210,3 +213,24 @@ test('a paste that starts while the clipboard state is read wins quietly even wh
   assert.deepEqual(written,[]);
   assert.deepEqual(notices,[],'no notice that would open the shelves and cancel the paste');
 }));
+
+test('the app\'s own copy is told apart from a later copy and from a clipboard that cannot be checked',async()=>{
+  const marker=Buffer.from('marker'),type='web application/x.clipboardline';
+  const holding=bytes=>({read:async()=>[{types:[type],getType:async()=>new Blob([bytes])}]});
+  const sequences=(...values)=>async()=>values.shift();
+  assert.equal(await ownCopySequence({clipboard:holding(marker),sequence:sequences(7,7),marker}),7);
+  assert.equal(await ownCopySequence({clipboard:holding(marker),sequence:sequences(7,8),marker}),false,'something was copied during the read');
+  assert.equal(await ownCopySequence({clipboard:{read:async()=>[]},sequence:sequences(7,7),marker}),false,'another app\'s copy');
+  assert.equal(await ownCopySequence({clipboard:holding(marker),sequence:sequences(null),marker}),null);
+  assert.equal(await ownCopySequence({clipboard:holding(marker),sequence:sequences(7,null),marker}),null);
+  assert.equal(await ownCopySequence({clipboard:{read:async()=>{throw new Error('busy');}},sequence:sequences(7,7),marker}),null);
+});
+
+test('a changed clipboard after an unchecked capture copy is unknown, not the user\'s own copy',()=>{
+  assert.equal(clipboardChangedSince({then:7,now:7}),false);
+  assert.equal(clipboardChangedSince({then:7,now:8,own:8}),false,'an earlier capture\'s copy');
+  assert.equal(clipboardChangedSince({then:7,now:9,own:8}),true);
+  assert.equal(clipboardChangedSince({then:7,now:8,unverified:true}),null);
+  assert.equal(clipboardChangedSince({then:null,now:8}),null);
+  assert.equal(clipboardChangedSince({then:7,now:null}),null);
+});

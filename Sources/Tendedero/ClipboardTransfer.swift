@@ -73,7 +73,7 @@ import AppKit
         guard pasteboard.changeCount == expected else { return .changedMeanwhile }
         let changeCount = pasteboard.clearContents()
         guard pasteboard.writeObjects(items) else { return .failed }
-        if pasteboard.name == NSPasteboard.general.name { ClipboardWatcher.recordOwnCopy(changeCount: pasteboard.changeCount) }
+        if pasteboard.name == NSPasteboard.general.name { ClipboardWatcher.recordOwnCopy(changeCount: changeCount) }
         return .written(changeCount: changeCount)
     }
 

@@ -54,9 +54,36 @@ async function copyNewCapture({settings,item,items,write,pasting=false,clipboard
 // since, a turned-off setting or a removed item leaves the clipboard alone.
 async function recopyEditedCapture({settings,item,items,last,current,write,warn=console.warn,failed=()=>{}}){
   // A capture taken off the shelf (kept in the Library) is forgotten, like one in Trash.
-  if(!copiesNewCapture(settings,item,items)||item.hiddenFromShelf||!last||last.id!==item.id||!Number.isInteger(last.sequence)||current!==last.sequence)return false;
+  if(!copiesNewCapture(settings,item,items)||item.hiddenFromShelf||!last||last.id!==item.id)return false;
+  // The unedited copy may still be on the clipboard, but that cannot be checked:
+  // nothing is written, and the user hears that the edit did not reach it.
+  if(!Number.isInteger(last.sequence)||!Number.isInteger(current)){await failed('The edited screenshot was not copied');return false;}
+  if(current!==last.sequence)return false;
   try{await write([item]);return true;}
   // The unedited copy is still on the clipboard, so the notice says which one failed.
   catch(error){warn('Edited capture copy error:',error?.message||error);await failed('The edited screenshot was not copied');return false;}
 }
-module.exports={captureOrder,copiesNewCapture,copyNewCapture,recopyEditedCapture,PASTE_SETTLE_MS};
+// The sequence of the app's own copy, read only while the clipboard still carries
+// the app's marker, so a copy the user makes during the read-back is not taken for
+// the app's own. false means something else is on the clipboard by now; null means
+// the clipboard could not be checked.
+async function ownCopySequence({clipboard,sequence,marker}){
+  try{
+    const before=await sequence();if(!Number.isInteger(before))return null;
+    let owned=false;
+    for(const entry of await clipboard.read()){if(!entry.types.includes('web application/x.clipboardline'))continue;
+      const bytes=Buffer.from(await (await entry.getType('web application/x.clipboardline')).arrayBuffer());
+      if(bytes.equals(marker))owned=true;}
+    const after=await sequence();if(!Number.isInteger(after))return null;
+    return owned&&after===before?before:false;
+  }catch{return null;}
+}
+// Whether the clipboard changed after a capture arrived, other than by an earlier
+// capture's copy (`own`). When that earlier copy could not be checked, a changed
+// sequence may be its own, so the answer is null: unknown.
+function clipboardChangedSince({then,now,own=null,unverified=false}){
+  if(!Number.isInteger(then)||!Number.isInteger(now))return null;
+  if(now===then||now===own)return false;
+  return unverified?null:true;
+}
+module.exports={ownCopySequence,clipboardChangedSince,captureOrder,copiesNewCapture,copyNewCapture,recopyEditedCapture,PASTE_SETTLE_MS};

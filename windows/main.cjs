@@ -23,7 +23,7 @@ const {MediaJobs,MAXIMUM_VIDEO_BYTES}=require('./lib/media.cjs');
 const {copyFiles,cancelFileCopies}=require('./lib/native-files.cjs');
 const {exportCopies}=require('./lib/export-copies.cjs');
 const {decodeTextFile}=require('./lib/text-file.cjs');
-const {captureOrder,copiesNewCapture,copyNewCapture,recopyEditedCapture,PASTE_SETTLE_MS}=require('./lib/capture-copy.cjs');
+const {captureOrder,clipboardChangedSince,copiesNewCapture,copyNewCapture,ownCopySequence,recopyEditedCapture,PASTE_SETTLE_MS}=require('./lib/capture-copy.cjs');
 const {FolderWatchers}=require('./lib/folder-watchers.cjs');
 const native = require('./lib/native.cjs');
 const {PasteTargetTracker}=require('./lib/paste-target.cjs');
@@ -238,8 +238,18 @@ async function enrich(id,{refresh=false}={}) {
 // Every clipboard write by the app is counted as it starts, so a card copied right
 // after a capture is never recorded as that capture's copy, and a write that
 // succeeds forgets the last capture copy. A write that fails leaves the record.
-let appClipboardWrites=0;
-async function writeClipboard(selected){appClipboardWrites++;await writeClipboardItems(selected);lastCaptureCopy=null;}
+// Copies the user starts are also counted on their own: one that starts after a
+// capture arrived wins over it, even if it then fails, which its own error reports.
+let appClipboardWrites=0,userClipboardWrites=0;
+async function writeClipboard(selected,{capture=false}={}){
+  appClipboardWrites++;if(!capture)userClipboardWrites++;
+  const trashed=new Map(selected.map(item=>[item,item.trashedAt??null]));
+  await writeClipboardItems(selected);
+  // The items are on the clipboard now, so a failed read-back does not fail the copy.
+  try{ownFingerprint=(await clipboardContent())?.fingerprint||'';}catch(error){ownFingerprint='';console.warn('Clipboard read-back error:',error?.message||error);}
+  // An item moved to Trash meanwhile keeps its record, so that move can still be undone.
+  markCopied(selected.filter(item=>(item.trashedAt??null)===trashed.get(item)));lastCaptureCopy=null;
+}
 // The clipboard already holds the items when the copy history is saved, so a failed
 // save is logged instead of turning a done copy into a failed one.
 function markCopied(selected){try{store.markCopied(selected.filter(item=>store.data.items.includes(item)).map(item=>item.id));}catch(error){console.warn('Copy history could not be saved:',error?.message||error);}}
@@ -248,17 +258,14 @@ async function writeClipboardItems(selected) {
   const images=selected.filter(item=>item.kind==='image');
   const values=selected.filter(item=>item.kind!=='image').map(item=>item.kind==='link'?item.url:item.text);
   if(images.some(item=>item.recording)){
-    await copyFiles({files:images.map(item=>store.mediaPath(item.id)),marker:copyMarker.toString('base64'),text:values.join('\n\n')});
-    ownFingerprint=(await clipboardContent())?.fingerprint||'';markCopied(selected);return;
+    await copyFiles({files:images.map(item=>store.mediaPath(item.id)),marker:copyMarker.toString('base64'),text:values.join('\n\n')});return;
   }
   if(images.length>1){
-    await native.copyImages({files:images.map(item=>store.mediaPath(item.id)),marker:copyMarker.toString('base64'),text:values.join('\n\n')});
-    ownFingerprint=(await clipboardContent())?.fingerprint||'';markCopied(selected);return;
+    await native.copyImages({files:images.map(item=>store.mediaPath(item.id)),marker:copyMarker.toString('base64'),text:values.join('\n\n')});return;
   }
   const data={'web application/x.clipboardline':new Blob([copyMarker])};if(values.length)data['text/plain']=new Blob([values.join('\n\n')],{type:'text/plain'});
   if(images.length){const image=nativeImage.createFromPath(store.mediaPath(images[0].id));if(image.isEmpty())throw new Error('Image unavailable');data['image/png']=new Blob([image.toPNG()],{type:'image/png'});}
   await clipboard.write([new ClipboardItem(data)]);
-  ownFingerprint=(await clipboardContent())?.fingerprint||'';markCopied(selected);
 }
 // A failed copy must not go unseen: hidden shelves open without taking focus, and a
 // peek stops counting down, so the shelves stay until the user dismisses them.
@@ -269,29 +276,24 @@ async function captureNotCopied(text){if(!desiredVisible)await show('shelves',nu
 function pastingNow(){return pastePromise!==null||performance.now()<pasteSettlesAt;}
 const captureTurns=captureOrder();let ownCaptureSequence=null,lastCaptureCopy=null;
 const clipboardSequenceNow=()=>Promise.resolve().then(()=>native.clipboardSequence()).catch(()=>null);
-// Taken when a capture arrives: whether a paste is in progress, its turn and the
-// clipboard sequence, so a copy the user makes while its shelves open is kept.
-function captureArrival(item){return{pasting:pastingNow(),turn:captureTurns.arrive(),sequence:copiesNewCapture(store.data.settings,item,store.data.items)?clipboardSequenceNow():Promise.resolve(null)};}
-// The sequence of the app's own copy, read only while the clipboard still carries
-// the app's marker, so a copy the user makes during the read-back is not taken
-// for the app's own.
-async function ownClipboardSequence(){
-  const before=await clipboardSequenceNow();if(before===null)return null;
-  try{for(const entry of await clipboard.read()){if(!entry.types.includes('web application/x.clipboardline'))continue;
-    const bytes=Buffer.from(await (await entry.getType('web application/x.clipboardline')).arrayBuffer());
-    if(bytes.equals(copyMarker)&&await clipboardSequenceNow()===before)return before;}}catch{}
-  return null;
-}
+// Taken when a capture arrives: whether a paste is in progress, its turn, the
+// user's copies so far and the clipboard sequence, so a copy the user makes while
+// its shelves open is kept.
+function captureArrival(item){return{pasting:pastingNow(),turn:captureTurns.arrive(),userWrites:userClipboardWrites,sequence:copiesNewCapture(store.data.settings,item,store.data.items)?clipboardSequenceNow():Promise.resolve(null)};}
 async function writeCaptureCopy(items){
-  const writes=appClipboardWrites;await writeClipboard(items);
-  const sequence=await ownClipboardSequence();
-  if(sequence===null||appClipboardWrites!==writes+1)return;
+  const writes=appClipboardWrites;await writeClipboard(items,{capture:true});
+  const sequence=await ownCopySequence({clipboard,sequence:clipboardSequenceNow,marker:copyMarker});
+  if(sequence===false||appClipboardWrites!==writes+1)return;
+  // A null sequence records a copy that could not be checked, so an edit to it is reported.
   ownCaptureSequence=sequence;lastCaptureCopy={id:items[0].id,sequence};
 }
 function copyCapture(item,arrival){return copyNewCapture({settings:()=>store.data.settings,item,items:store.data.items,
   write:writeCaptureCopy,
   pasting:()=>arrival.pasting||pastingNow(),order:captureTurns,turn:arrival.turn,failed:captureNotCopied,
-  clipboardChanged:async()=>{const [then,now]=await Promise.all([arrival.sequence,clipboardSequenceNow()]);if(then===null||now===null)return null;return now!==then&&now!==ownCaptureSequence;}})
+  clipboardChanged:async()=>{const [then,now]=await Promise.all([arrival.sequence,clipboardSequenceNow()]);
+    // Read after the wait and right before the write: a card copied meanwhile wins.
+    if(arrival.userWrites!==userClipboardWrites)return true;
+    return clipboardChangedSince({then,now,own:ownCaptureSequence,unverified:lastCaptureCopy?.sequence===null});}})
   .catch(error=>{console.warn('New capture copy error:',error?.message||error);return false;});}
 // Saving a crop or markup on the capture that was just copied copies the edited image.
 async function recopyEdited(id){
