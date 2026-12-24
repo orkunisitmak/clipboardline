@@ -62,6 +62,21 @@ import AppKit
         if urls.count == 1 { item.setString(urls[0], forType: .URL) }
         return [item]
     }
+    enum GuardedWrite: Equatable { case written(changeCount: Int), changedMeanwhile, failed }
+
+    /// Writes only while the pasteboard still has `expected` as its change
+    /// count, checked right before it is cleared. The result carries the count
+    /// of this write, so a caller can later tell whether its own copy is still
+    /// on the pasteboard.
+    @MainActor static func write(_ items: [NSPasteboardItem], to pasteboard: NSPasteboard = .general, unlessChangedFrom expected: Int) -> GuardedWrite {
+        guard !items.isEmpty else { return .failed }
+        guard pasteboard.changeCount == expected else { return .changedMeanwhile }
+        let changeCount = pasteboard.clearContents()
+        guard pasteboard.writeObjects(items) else { return .failed }
+        if pasteboard.name == NSPasteboard.general.name { ClipboardWatcher.recordOwnCopy(changeCount: changeCount) }
+        return .written(changeCount: changeCount)
+    }
+
     @MainActor @discardableResult
     static func write(_ items: [NSPasteboardItem], to pasteboard: NSPasteboard = .general) -> Bool {
         guard !items.isEmpty else { return false }
