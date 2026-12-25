@@ -175,6 +175,7 @@ enum HistoryTestRunner {
         let namedShelfLabel = NamedShelfLabelTests()
         let publicUpdates = PublicUpdateChannelTests()
         let cases: [(String, () throws -> Void)] = [
+            ("testWakeRetractsHoverAndRequiresFreshMenuBarEntry", shelfPresentation.testWakeRetractsHoverAndRequiresFreshMenuBarEntry),
             ("testNativeVisibilityKeepsWindowContentAndHitCoordinatesFixed", shelfPresentation.testNativeVisibilityKeepsWindowContentAndHitCoordinatesFixed),
             ("testRapidVisibilityReversalCannotRunAnEarlierCloseCompletion", shelfPresentation.testRapidVisibilityReversalCannotRunAnEarlierCloseCompletion),
             ("testMixedBatchRestoresOriginalShelfFlagsContentOrganizationAndFiles", libraryTrashUndoTests.testMixedBatchRestoresOriginalShelfFlagsContentOrganizationAndFiles),
