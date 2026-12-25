@@ -293,6 +293,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         // Entering or leaving full screen switches Space. Check again once the
         // switch animation has settled.
         let workspace = NSWorkspace.shared.notificationCenter
+        observeShelfWake(in: workspace)
         // A watched folder on a volume mounted later is picked up without a restart.
         workspace.addObserver(forName: NSWorkspace.didMountNotification, object: nil, queue: .main) { [weak self] _ in
             MainActor.assumeIsolated {
@@ -819,12 +820,34 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         stepRevealLifecycle(now: now, pointerInside: inside)
     }
 
+    // The pointer can stay in the menu bar across sleep. Require a fresh entry
+    // before another dwell, even if the shelf was hidden when the display woke.
+    func observeShelfWake(in workspace: NotificationCenter) {
+        for name in [NSWorkspace.didWakeNotification, NSWorkspace.screensDidWakeNotification] {
+            workspace.publisher(for: name).receive(on: DispatchQueue.main).sink { [weak self] _ in
+                self?.resetShelfHoverAfterWake()
+            }.store(in: &cancellables)
+        }
+    }
+
+    private func resetShelfHoverAfterWake() {
+        menuBarSuppressed = true
+        hotZoneSince = nil
+        awaySince = nil
+        guard isRevealed, pointerFocus, line.searchEditingShelf == nil,
+              !shelfInteractionInProgress, Date() >= peekUntil else { return }
+        setRevealed(false, restoreApplication: false)
+    }
+
+    private var shelfInteractionInProgress: Bool {
+        pinned || GrabView.isDragging || GrabView.isShowingMenu || line.pressedID != nil
+            || (panel.isKeyWindow && !pointerFocus) || previewWindow != nil || pinFolderPicker != nil || tagPicker != nil || nameAndPinPicker != nil || commandPalette != nil || shortcutRecorder != nil || ToggleShortcutRecorder.shared.isRecording || operationBusy
+    }
+
     /// Runs the hover/drag hold and delayed auto-retract policy once an open shelf has settled.
     func stepRevealLifecycle(now: Date = Date(), pointerInside: Bool, restoreApplication: Bool = true) {
         if pointerInside && pinned { pinned = false }
-        let busy = pinned || GrabView.isDragging || GrabView.isShowingMenu || line.pressedID != nil || now < peekUntil
-            || (panel.isKeyWindow && !pointerFocus) || previewWindow != nil || pinFolderPicker != nil || tagPicker != nil || nameAndPinPicker != nil || commandPalette != nil || shortcutRecorder != nil || ToggleShortcutRecorder.shared.isRecording || operationBusy
-        if pointerInside || busy {
+        if pointerInside || shelfInteractionInProgress || now < peekUntil {
             awaySince = nil
         } else {
             let since = awaySince ?? now

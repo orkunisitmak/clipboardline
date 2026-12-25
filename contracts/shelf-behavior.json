@@ -10,6 +10,12 @@
     "scope": "Shelf selection and keyboard navigation; native paste, layout and installers retain their separate mandatory acceptance suites.",
     "nativeExceptions": [
       {
+        "id": "menu-bar-hover-after-wake",
+        "macos": "After system or display wake, dismiss an idle hover shelf and require a fresh menu bar entry before hovering can reveal it again. Preserve keyboard sessions and active interactions.",
+        "windows": "The Windows shelf has no menu bar dwell trigger. Its shortcuts, tray actions and capture peeks remain unchanged.",
+        "reason": "The pointer can stay parked in the macOS menu bar through sleep. Waking the display alone must not count as another request to show the shelf."
+      },
+      {
         "id": "modifier-names",
         "macos": "Command/Option",
         "windows": "Control/Alt",
