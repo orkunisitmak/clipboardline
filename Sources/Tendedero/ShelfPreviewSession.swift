@@ -69,14 +69,17 @@ final class ShelfPreviewSession {
         line.cancelSelection(); line.texts.cancelSelection(); line.links.cancelSelection()
     }
     @discardableResult func moveShelf(_ delta: Int, canPresent: (Shelf, UUID) -> Bool = { _, _ in true }) -> Bool {
-        guard delta != 0, let row = line.presentation.shelves.firstIndex(of: shelf) else { return false }
-        let column = ids.firstIndex(of: currentID) ?? 0
+        guard delta != 0, let row = line.shelfOrder.firstIndex(of: shelf) else { return false }
+        let order = line.shelfOrder, column = ids.firstIndex(of: currentID) ?? 0
         let step = delta < 0 ? -1 : 1
         var next = row + step
-        while line.presentation.shelves.indices.contains(next) {
-            let destination = line.presentation.shelves[next], values = ids(for: destination)
+        while order.indices.contains(next) {
+            let destination = order[next], values = ids(for: destination)
             if !values.isEmpty {
-                let id = values[min(column, values.count - 1)]
+                // Some shelf cards have no preview, so a pile continues from the
+                // first one that has, at or below its top card.
+                let below = line.stacksShelves ? line.selectableIDs(for: destination).dropFirst(line.selectableStackTop(for: destination)).first(where: values.contains) ?? values.last : nil
+                let id = below ?? values[min(column, values.count - 1)]
                 // Rendering may fail (for example, a deleted image). Keep the
                 // original session and selection until the target is ready.
                 guard canPresent(destination, id) else { return false }

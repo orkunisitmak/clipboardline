@@ -192,11 +192,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         panel.contentHeight = line.panelHeight
         panel.onScrollLocation = { [weak self] point in
             guard let self else { return }
+            if self.line.stacksShelves { self.line.focusShelf(self.line.stackedShelf(atX: point.x), requestFocus: false); return }
             let index = max(0, min(self.line.presentation.shelves.count - 1, Int((self.panel.frame.height - point.y) / Layout.panelHeight)))
             self.line.focusShelf(self.line.presentation.shelves[index], requestFocus: false)
         }
         panel.onScroll = { [weak self] x, y, precise in
             guard let self else { return }
+            if self.line.stacksShelves { self.line.scrollStack(horizontal: x, vertical: y, precise: precise); return }
             if self.line.showingTexts {
                 let delta = abs(x) > abs(y) ? x : y
                 self.line.texts.scroll(delta * (precise ? 1 : 24), width: self.line.viewportWidth)
@@ -284,7 +286,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             self?.itemsChanged()
             if let session = self?.previewSession, session.shelf == .links { self?.updatePreview(session) }
         }.store(in: &cancellables)
-        line.$presentation.receive(on: RunLoop.main).sink { [weak self] _ in
+        line.$presentation.map { _ in }.merge(with: line.$stacksShelves.map { _ in }).receive(on: RunLoop.main).sink { [weak self] in
             guard let self else { return }
             self.panel.contentHeight = self.line.panelHeight
             self.panel.placeOnScreen(); self.updateCapacity(); self.itemsChanged()
@@ -592,7 +594,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private func cardFrame(for id: UUID) -> CGRect? {
         guard line.presentation.shelves.contains(.images), let index = line.displayItems.firstIndex(where: { $0.id == id }) else { return nil }
         let width = panel.frame.width
-        let x = Layout.x(index: index, scrollOffset: line.scrollOffset)
+        let x: CGFloat
+        if line.stacksShelves {
+            // Images are the leftmost pile, so its zone starts at the panel's edge.
+            let span = ShelfSpan(origin: 0, width: width / CGFloat(line.shelfOrder.count), ropeWidth: width, stacked: true)
+            let slots = span.slots(count: line.displayItems.count, offset: 0, top: line.stackTopIndex(for: .images))
+            guard let slot = slots.first(where: { $0.index == index }) else { return nil }
+            x = slot.x
+        } else { x = Layout.x(index: index, scrollOffset: line.scrollOffset) }
         let viewTop = Layout.ropeY(x: x, width: width) - Layout.pinAbove
         let cardTop = viewTop + PeggedView.cardOffsetBelowTop
         let size = PeggedView.cardSize(for: line.displayItems[index].thumb?.size ?? CGSize(width: 136, height: 104))

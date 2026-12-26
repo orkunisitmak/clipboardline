@@ -550,3 +550,5 @@
 "Empty Trash…" = "ゴミ箱を空にする…";
 "They cannot be restored. Copies the app made go to the Mac’s Trash; original files elsewhere stay where they are." = "元に戻すことはできません。アプリが作成したコピーはMacのゴミ箱に移動し、ほかの場所にある元のファイルはそのまま残ります。";
 "Trash is empty" = "ゴミ箱は空です";
+"Stack shelves on one line" = "シェルフを1本のロープに重ねる";
+"Images on the left, links in the middle and texts on the right, each in its own stack." = "画像は左、リンクは中央、テキストは右に、それぞれ重ねて表示します。";

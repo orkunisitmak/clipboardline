@@ -13,6 +13,7 @@ import Combine
     @Published private(set) var focusedID: UUID?
     @Published private(set) var selecting = false
     @Published private(set) var scrollOffset: CGFloat = 0
+    @Published private(set) var stackTop = StackTop()
     @Published private(set) var copiedIDs = Set<UUID>()
     @Published var notice: String?
     let thumbnails = ThumbnailStore()
@@ -65,7 +66,7 @@ import Combine
         do { let value = try store?.captureLink(url); scrollOffset = 0; return value }
         catch { notice = error.localizedDescription; return nil }
     }
-    func setFavoritesOnly(_ value: Bool) { favoritesOnly = value; scrollOffset = 0; cancelSelection() }
+    func setFavoritesOnly(_ value: Bool) { favoritesOnly = value; scrollOffset = 0; showStackStart(); cancelSelection() }
     func cancelSelection() {
         if !selectedIDs.isEmpty { selectedIDs.removeAll() }
         if focusedID != nil { focusedID = nil }
@@ -82,12 +83,19 @@ import Combine
         } else if toggle { if !selectedIDs.insert(id).inserted { selectedIDs.remove(id) }; anchor = id }
         else if !preservingSelection || !selectedIDs.contains(id) { selectedIDs = [id]; anchor = id }
         focusedID = id; if toggle || extending { selecting = true }
+        revealInStack(index, keepingOthers: extending || toggle, width: width)
         let left = Layout.x(index: index) - Layout.cardWidth / 2
         if left < scrollOffset { scrollOffset = max(0, left - Layout.edgePadding) }
         if left + Layout.cardWidth > scrollOffset + width { scrollOffset = left + Layout.cardWidth + Layout.edgePadding - width }
         scroll(0, width: width)
         return true
     }
+    func revealInStack(_ index: Int, keepingOthers: Bool = false, width: CGFloat) {
+        guard Layout.stackZones > 0 else { return }
+        let next = stackTop.revealing(index, in: displayEntries, keepingOthers: keepingOthers, depth: Layout.stackDepth(width: width))
+        if next != stackTop { stackTop = next }
+    }
+    func showStackStart() { if stackTop != StackTop() { stackTop = StackTop() } }
     func moveSelection(_ delta: Int, width: CGFloat, extending: Bool = false) {
         guard !displayEntries.isEmpty else { return }
         let index = focusedID.flatMap { id in displayEntries.firstIndex { $0.id == id } }

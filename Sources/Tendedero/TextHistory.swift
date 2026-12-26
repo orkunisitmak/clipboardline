@@ -21,6 +21,7 @@ final class TextHistory: ObservableObject {
     @Published var favoritesOnly = false { didSet { if favoritesOnly != oldValue { invalidateDisplayProjection() } } }
     @Published private(set) var searchMatchingIDs: Set<UUID>? { didSet { invalidateDisplayProjection() } }
     @Published var scrollOffset: CGFloat = 0
+    @Published private(set) var stackTop = StackTop()
     @Published var focusedID: UUID?
     @Published private(set) var selectedIDs = Set<UUID>() { didSet { if selectedIDs != oldValue { cachedSelectedEntries = nil } } }
     @Published private(set) var selecting = false
@@ -184,7 +185,7 @@ final class TextHistory: ObservableObject {
         } catch { notice = L("Could not save text history"); return false }
     }
     func setFavoritesOnly(_ value: Bool) {
-        favoritesOnly = value; scrollOffset = 0; cancelSelection()
+        favoritesOnly = value; scrollOffset = 0; showStackStart(); cancelSelection()
     }
     func cancelSelection() {
         if !selectedIDs.isEmpty { selectedIDs.removeAll() }
@@ -205,12 +206,19 @@ final class TextHistory: ObservableObject {
             if !selectedIDs.insert(id).inserted { selectedIDs.remove(id) }; selectionAnchor = id
         } else if !preservingSelection || !selectedIDs.contains(id) { selectedIDs = [id]; selectionAnchor = id }
         focusedID = id; if extending || toggle { selecting = true }
+        revealInStack(index, keepingOthers: extending || toggle, width: width)
         let left = Layout.x(index: index) - Layout.cardWidth / 2
         if left < scrollOffset { scrollOffset = max(0, left - Layout.edgePadding) }
         if left + Layout.cardWidth > scrollOffset + width { scrollOffset = left + Layout.cardWidth + Layout.edgePadding - width }
         scroll(0, width: width)
         return true
     }
+    func revealInStack(_ index: Int, keepingOthers: Bool = false, width: CGFloat) {
+        guard Layout.stackZones > 0 else { return }
+        let next = stackTop.revealing(index, in: displayEntries, keepingOthers: keepingOthers, depth: Layout.stackDepth(width: width))
+        if next != stackTop { stackTop = next }
+    }
+    func showStackStart() { if stackTop != StackTop() { stackTop = StackTop() } }
     func moveSelection(_ delta: Int, width: CGFloat, extending: Bool = false) {
         let displayed = displayEntries
         guard !displayed.isEmpty else { return }
