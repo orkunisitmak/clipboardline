@@ -224,6 +224,10 @@ private struct SettingsView: View {
                     Toggle(shelf.title, isOn: model.binding(get: { line.presentation.shelves.contains(shelf) }, set: { line.setShelfVisible(shelf, visible: $0) }))
                         .disabled(line.presentation.shelves == [shelf])
                 }
+                Toggle(isOn: model.binding(get: { line.stacksShelves }, set: { line.setStacksShelves($0) })) {
+                    Text(L("Stack shelves on one line"))
+                    Text(L("Images on the left, links in the middle and texts on the right, each in its own stack."))
+                }
                 Picker(L("Colors"), selection: model.binding(get: { line.theme }, set: { line.setTheme($0) })) {
                     ForEach(ShelfTheme.allCases, id: \.self) { Text($0.title).tag($0) }
                 }

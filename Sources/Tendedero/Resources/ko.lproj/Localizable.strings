@@ -550,3 +550,5 @@
 "Empty Trash…" = "휴지통 비우기…";
 "They cannot be restored. Copies the app made go to the Mac’s Trash; original files elsewhere stay where they are." = "복구할 수 없습니다. 앱이 만든 사본은 Mac의 휴지통으로 이동하고, 다른 위치의 원본 파일은 그대로 유지됩니다.";
 "Trash is empty" = "휴지통이 비어 있습니다";
+"Stack shelves on one line" = "선반을 한 줄에 쌓기";
+"Images on the left, links in the middle and texts on the right, each in its own stack." = "이미지는 왼쪽, 링크는 가운데, 텍스트는 오른쪽에 각각 쌓아 표시합니다.";

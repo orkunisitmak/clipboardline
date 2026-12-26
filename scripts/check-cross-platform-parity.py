@@ -127,6 +127,7 @@ def load_contract(path):
         scenario_ids.add(identifier)
         require(isinstance(scenario.get('itemSet'), str) and scenario['itemSet'] in item_sets and valid_ordered_kinds(scenario.get('visibleKinds')),
                 'Scenario fixture or visible shelf scope is invalid')
+        require(type(scenario.get('stacked', False)) is bool, 'Scenario stacked layout must be true or false')
         pinned = scenario.get('pinnedOnlyKinds')
         require(isinstance(pinned, list) and all(isinstance(kind, str) and kind in KINDS for kind in pinned) and
                 len(set(pinned)) == len(pinned), 'Scenario pinned filter scope is invalid')

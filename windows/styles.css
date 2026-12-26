@@ -120,6 +120,25 @@ svg.rope path, svg.line path { fill: none; stroke: #a3a3a9; stroke-width: 1.1; v
 .card .link-thumb { flex: 0 0 auto; width: 100%; height: calc(var(--photo-height) * .38); object-fit: contain; border-radius: 8px; background: #12141333; }
 .card.kind-link .card-title { font-size: 10px; -webkit-line-clamp: 2; }
 .neutral .card.kind-text, .neutral .card.kind-link { background: #303033ee; }
+.shelves.stacked { position: relative; grid-template-columns: repeat(var(--piles, 3), minmax(0, 1fr)); }
+.stacked .cards { overflow: hidden; }
+.stacked .card { position: absolute; top: 46px; }
+.stacked .card.kind-text, .stacked .card.kind-link { border-color: #ffffff4a; }
+/* Cards behind must not show through the one on top. */
+.stacked .card.kind-text { background: #36312f; }
+.stacked .card.kind-link { background: #2b3530; }
+.neutral .stacked .card.kind-text, .neutral .stacked .card.kind-link, .stacked .card.kind-image > img { background: #303033; }
+.stacked .shelf-tools { white-space: nowrap; }
+/* A pile has a third of the width of a row. */
+@media (max-width: 1500px) {
+  .stacked .shelf-tools { gap: 0; padding: 1px 3px; }
+  .stacked .shelf-tools button { width: 21px; min-width: 21px; padding: 2px; }
+}
+@media (max-width: 1150px) {
+  .stacked .shelf-tools .selection-info, .stacked .shelf-tools [data-action="page-back"], .stacked .shelf-tools [data-action="page-next"] { display: none; }
+}
+.stacked .shelf-title { flex: 0 0 auto; }
+.stacked .shelf:not(.active-shelf) .shelf-tools { display: none; }
 .empty { display: grid; place-content: center; gap: 6px; min-height: 100px; padding: 24px; color: var(--muted); text-align: center; }
 .empty strong { color: var(--text); font-size: 15px; font-weight: 600; }
 .shelf .empty { min-height: 0; width: max-content; max-width: 75vw; margin: 20px auto; padding: 8px 13px; border: 1px solid #ffffff1b; border-radius: 999px; background: #303033ed; box-shadow: 0 5px 12px #0002; font-size: 11px; }

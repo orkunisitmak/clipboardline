@@ -550,3 +550,5 @@
 "Empty Trash…" = "Vaciar la papelera…";
 "They cannot be restored. Copies the app made go to the Mac’s Trash; original files elsewhere stay where they are." = "No se podrán recuperar. Las copias que hizo la app van a la Papelera del Mac; los archivos originales de otras ubicaciones se quedan donde están.";
 "Trash is empty" = "La papelera está vacía";
+"Stack shelves on one line" = "Apilar los estantes en una sola cuerda";
+"Images on the left, links in the middle and texts on the right, each in its own stack." = "Imágenes a la izquierda, enlaces en el centro y textos a la derecha, cada uno en su propia pila.";

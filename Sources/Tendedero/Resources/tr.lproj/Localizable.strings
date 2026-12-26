@@ -550,3 +550,5 @@
 "Empty Trash…" = "Çöp Kutusu’nu boşalt…";
 "They cannot be restored. Copies the app made go to the Mac’s Trash; original files elsewhere stay where they are." = "Geri getirilemezler. Uygulamanın yaptığı kopyalar Mac’in Çöp Sepeti’ne gider; başka yerlerdeki orijinal dosyalar yerinde kalır.";
 "Trash is empty" = "Çöp Kutusu boş";
+"Stack shelves on one line" = "Askıları tek ipte destele";
+"Images on the left, links in the middle and texts on the right, each in its own stack." = "Görseller solda, linkler ortada, metinler sağda; her biri kendi destesinde.";

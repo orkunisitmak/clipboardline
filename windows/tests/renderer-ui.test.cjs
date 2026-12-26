@@ -409,6 +409,8 @@ test('late Hide response cannot replace a newer native global search opening',as
  assert.match(f.main,/class="search-hud"/);assert.deepEqual(selectedCards(f),[f.image]);
 });
 
+// Piles are drawn in rope order; the shared contract lists visible kinds in one fixed order.
+function shownKinds(f){const shown=[...f.main.matchAll(/<section class="shelf(?: active-shelf)?\s*" data-shelf="([^"]+)"/g)].map(match=>match[1]);return /class="content shelves stacked"/.test(f.main)?['image','text','link'].filter(kind=>shown.includes(kind)):shown;}
 test('shared macOS/Windows shelf contract runs through actual renderer handlers',async()=>{
  const contractFile=path.resolve(__dirname,'../../contracts/shelf-behavior.json'),raw=fs.readFileSync(contractFile),contract=JSON.parse(raw);
  assert.equal(contract.schemaVersion,1);assert.equal(contract.contractId,'clipboardline.shelves.v1');
@@ -420,7 +422,7 @@ test('shared macOS/Windows shelf contract runs through actual renderer handlers'
    return{...structuredClone(source),id,createdAt:10000-index,name:entry.kind==='image'?entry.text:'',text:entry.kind==='text'?entry.text:'',title:entry.kind==='link'?entry.text:'',url:entry.kind==='link'?'https://example.com/contract/'+entry.id:''};
   });
   const kinds=new Map(contract.itemSets[scenario.itemSet].map(entry=>[entry.id,entry.kind]));
-  f.api.emit({items:values,settings:{...f.state.settings,visibleKinds:scenario.visibleKinds}});await f.ready();
+  f.api.emit({items:values,settings:{...f.state.settings,visibleKinds:scenario.visibleKinds,stackShelves:scenario.stacked===true}});await f.ready();
   for(const kind of scenario.pinnedOnlyKinds||[])await f.click('pinned-kind',{kind});
   await f.api.command('hide');await f.ready();
   for(let index=0;index<scenario.steps.length;index++){
@@ -442,7 +444,7 @@ test('shared macOS/Windows shelf contract runs through actual renderer handlers'
    }
    else throw new Error('Unsupported shared contract action: '+step.action);
    await f.ready();
-   const active=activeKind(f),focusedAlias=aliases.get(focusedCard(f)),actual={activeKind:active,focused:kinds.get(focusedAlias)===active?focusedAlias:null,selected:selectedCards(f).map(id=>aliases.get(id)||id).sort(),visibleKinds:[...f.main.matchAll(/<section class="shelf(?: active-shelf)?\s*" data-shelf="([^"]+)"/g)].map(match=>match[1]),searchEditing:/class="search-hud"/.test(f.main)};
+   const active=activeKind(f),focusedAlias=aliases.get(focusedCard(f)),actual={activeKind:active,focused:kinds.get(focusedAlias)===active?focusedAlias:null,selected:selectedCards(f).map(id=>aliases.get(id)||id).sort(),visibleKinds:shownKinds(f),searchEditing:/class="search-hud"/.test(f.main)};
    if(step.action==='command')actual.effects=[...f.commands.slice(commandsBefore).map(value=>value.action),...(f.overlay?[/id="markup-canvas"/.test(f.overlay)?'markup':'preview']:[])];
    const reported=copied||actual;observations.push({scenarioId:scenario.id,step:index,actual:reported});
    try{assert.deepEqual(reported,step.expect);}catch(error){errors.push(scenario.id+' step '+index+': '+error.message);}
@@ -1326,4 +1328,22 @@ test('Action Palette finds both English and Turkish Settings History commands in
  assert.equal(f.state.view,'settings');
  assert.match(f.main,/data-retention="text"/);
  assert.match(f.main,/data-retention="link"/);
+});
+
+test('stacked shelves share one rope with images, links and texts as piles',async()=>{
+ const f=fixture();await f.ready();const source=f.state.items.find(value=>value.kind==='text'),others=f.state.items.filter(value=>value.kind!=='text');
+ const id=index=>'40000000-0000-4000-8000-'+String(index).padStart(12,'0'),texts=Array.from({length:9},(_,index)=>({...structuredClone(source),id:id(index),createdAt:10000-index,text:'Pile '+index}));
+ f.api.emit({items:[...others,...texts],settings:{...f.state.settings,visibleKinds:['image','text','link'],stackShelves:true}});await f.ready();
+ assert.deepEqual([...f.main.matchAll(/data-shelf="([^"]+)"/g)].map(match=>match[1]),['image','link','text']);
+ assert.equal(f.main.match(/class="line rope"/g).length,1);
+ const pile=()=>[...f.main.slice(f.main.indexOf('data-shelf="text"')).matchAll(/z-index:(\d+)" data-item-id="([^"]+)"/g)].map(match=>[Number(match[1]),match[2]]);
+ assert.deepEqual(pile(),[0,1,2,3,4,5].map(index=>[6-index,id(index)]),'The newest card is on top of a bounded pile');
+ await f.click('activate-shelf',{kind:'text'});await f.key('ArrowRight');await f.key('ArrowRight');
+ assert.equal(focusedCard(f),id(2));assert.equal(pile()[0][1],id(2));
+ const fresh={...structuredClone(source),id:id(99),createdAt:20000,text:'Newer copy'};
+ f.api.emit({items:[...others,fresh,...texts]});await f.ready();assert.equal(pile()[0][1],id(2),'A new copy does not turn a pile being browsed');
+ await f.key('ArrowRight',{shift:true});assert.equal(pile()[0][1],id(2),'Extending keeps the selected cards in view');assert.deepEqual(selectedCards(f).sort(),[id(2),id(3)]);
+ await f.key('Digit4');assert.equal(pile()[0][1],id(5));
+ f.api.emit({settings:{...f.state.settings,stackShelves:false}});await f.ready();
+ assert.deepEqual([...f.main.matchAll(/data-shelf="([^"]+)"/g)].map(match=>match[1]),['image','text','link']);assert.equal(f.main.match(/class="line rope"/g).length,3);
 });
