@@ -3,11 +3,12 @@ const fs=require('node:fs'),path=require('node:path');
 const {execFile}=require('node:child_process');
 const {windowsEnvironment}=require('./windows-environment.cjs');
 const pending=new Set();
-function copyFiles({files,text='',marker=''}){
+// `originals` are the user's own files: folders and cloud placeholders are copied as Explorer copies them.
+function copyFiles({files,text='',marker='',originals=false}){
  if(process.platform!=='win32')return Promise.reject(new Error('Native file copy requires Windows.'));
  if(!Array.isArray(files)||!files.length||files.length>1000||files.some(file=>{
   if(typeof file!=='string'||!path.isAbsolute(file))return true;
-  try{const stat=fs.lstatSync(file);return !stat.isFile()||stat.isSymbolicLink();}
+  try{if(originals)return !fs.existsSync(file);const stat=fs.lstatSync(file);return !stat.isFile()||stat.isSymbolicLink();}
   catch{return true;}
  }))return Promise.reject(new Error('A copied file is unavailable.'));
  if(typeof text!=='string'||text.length>1024*1024||typeof marker!=='string'||marker.length>100) return Promise.reject(new Error('Invalid file clipboard payload.'));
@@ -19,7 +20,7 @@ function copyFiles({files,text='',marker=''}){
    let result;try{result=JSON.parse(stdout.trim());}catch{return reject(new Error('Windows file clipboard helper did not respond.'));}
    if(!result||typeof result!=='object'||Array.isArray(result))return reject(new Error('Windows file clipboard helper did not respond.'));
    if(error||result.ok!==true)return reject(new Error(result.error||'Windows could not copy these files.'));resolve(result);
-  });pending.add(child);child.stdin.on('error',()=>{});child.stdin.end(JSON.stringify({files,text,marker}));
+  });pending.add(child);child.stdin.on('error',()=>{});child.stdin.end(JSON.stringify({files,text,marker,originals:originals===true}));
  });
 }
 function cancelFileCopies(){for(const child of pending)child.kill();pending.clear();}

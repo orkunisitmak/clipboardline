@@ -11,7 +11,7 @@ final class ShelfPreviewSession {
         ids(for: shelf)
     }
     private func ids(for shelf: Shelf) -> [UUID] {
-        switch shelf { case .texts: line.texts.displayEntries.map(\.id); case .links: line.links.displayEntries.map(\.id)
+        switch shelf { case .texts: line.texts.displayEntries.map(\.id); case .links: line.links.displayEntries.map(\.id); case .files: line.files.displayEntries.map(\.id)
         case .images: line.displayItems.filter { !$0.falling && !$0.isRecording }.map(\.id) }
     }
     var hasCurrentItem: Bool { ids.contains(currentID) }
@@ -19,11 +19,12 @@ final class ShelfPreviewSession {
     var pinned: Bool {
         switch shelf { case .texts: line.texts.entries.first { $0.id == currentID }?.pinned == true
         case .links: line.links.entries.first { $0.id == currentID }?.favorite == true
+        case .files: line.files.entries.first { $0.id == currentID }?.favorite == true
         case .images: line.items.first { $0.id == currentID }?.pinned == true }
     }
     var text: String? { line.texts.entries.first { $0.id == currentID }?.text }
     var url: URL? { line.items.first { $0.id == currentID }?.url }
-    var linkRecord: LibraryRecord? { line.links.entries.first { $0.id == currentID } }
+    var linkRecord: LibraryRecord? { line.records(on: shelf)?.entries.first { $0.id == currentID } }
     @discardableResult func move(_ delta: Int) -> Bool {
         let values = ids
         guard !values.isEmpty else { return false }
@@ -66,38 +67,38 @@ final class ShelfPreviewSession {
         return false
     }
     private func clearSelection() {
-        line.cancelSelection(); line.texts.cancelSelection(); line.links.cancelSelection()
+        line.cancelSelection(); line.texts.cancelSelection(); line.links.cancelSelection(); line.files.cancelSelection()
     }
     @discardableResult func moveShelf(_ delta: Int, canPresent: (Shelf, UUID) -> Bool = { _, _ in true }) -> Bool {
-        guard delta != 0, let row = line.presentation.shelves.firstIndex(of: shelf) else { return false }
-        let column = ids.firstIndex(of: currentID) ?? 0
+        guard delta != 0, let row = line.shelfOrder.firstIndex(of: shelf) else { return false }
+        let order = line.shelfOrder, column = ids.firstIndex(of: currentID) ?? 0
         let step = delta < 0 ? -1 : 1
         var next = row + step
-        while line.presentation.shelves.indices.contains(next) {
-            let destination = line.presentation.shelves[next], values = ids(for: destination)
+        while order.indices.contains(next) {
+            let destination = order[next], values = ids(for: destination)
             if !values.isEmpty {
-                let id = values[min(column, values.count - 1)]
+                let id = values[min(line.stacksShelves ? line.stackTopIndex(for: destination) : column, values.count - 1)]
                 // Rendering may fail (for example, a deleted image). Keep the
                 // original session and selection until the target is ready.
                 guard canPresent(destination, id) else { return false }
                 shelf = destination; currentID = id
-                line.cancelSelection(); line.texts.cancelSelection(); line.links.cancelSelection()
+                line.cancelSelection(); line.texts.cancelSelection(); line.links.cancelSelection(); line.files.cancelSelection()
                 selectCurrent(); return true
             }
             next += step
         }
         return false
     }
-    @discardableResult func copy() -> Bool { switch shelf { case .texts: line.texts.copy(currentID); case .links: line.links.copy(currentID); case .images: line.copy(currentID) } }
+    @discardableResult func copy() -> Bool { switch shelf { case .texts: line.texts.copy(currentID); case .links: line.links.copy(currentID); case .files: line.files.copy(currentID); case .images: line.copy(currentID) } }
     func saveText(_ text: String) -> Bool { line.texts.updateText(currentID, to: text) }
     @discardableResult func togglePin() -> Bool {
         let previous = ids.firstIndex(of: currentID) ?? 0
-        switch shelf { case .texts: line.texts.togglePin(currentID); case .links: line.links.togglePin(currentID); case .images: line.pinFromUI(currentID) }
+        switch shelf { case .texts: line.texts.togglePin(currentID); case .links: line.links.togglePin(currentID); case .files: line.files.togglePin(currentID); case .images: line.pinFromUI(currentID) }
         return reconcile(previousIndex: previous)
     }
     @discardableResult func toggleFavorites() -> Bool {
         if shelf == .texts { line.texts.setFavoritesOnly(!line.texts.favoritesOnly) }
-        else if shelf == .links { line.links.setFavoritesOnly(!line.links.favoritesOnly) }
+        else if let records = line.records(on: shelf) { records.setFavoritesOnly(!records.favoritesOnly) }
         else { line.setFavoritesOnly(!line.favoritesOnly) }
         return reconcile(previousIndex: 0)
     }
@@ -109,7 +110,7 @@ final class ShelfPreviewSession {
     func selectCurrent() {
         line.focusShelf(shelf, requestFocus: false)
         if shelf == .texts { line.texts.select(currentID, width: line.viewportWidth) }
-        else if shelf == .links { line.links.select(currentID, width: line.viewportWidth) }
+        else if let records = line.records(on: shelf) { records.select(currentID, width: line.viewportWidth) }
         else { line.select(currentID) }
     }
 }

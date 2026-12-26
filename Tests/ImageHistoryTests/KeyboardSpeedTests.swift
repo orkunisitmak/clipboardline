@@ -34,6 +34,7 @@ import XCTest
         case .images: line.displayItems.map(\.id)
         case .texts: line.texts.displayEntries.map(\.id)
         case .links: line.links.displayEntries.map(\.id)
+        case .files: line.files.displayEntries.map(\.id)
         }
     }
     private func focused(_ line: Line) -> UUID? {
@@ -41,6 +42,7 @@ import XCTest
         case .images: line.focusedID
         case .texts: line.texts.focusedID
         case .links: line.links.focusedID
+        case .files: line.files.focusedID
         }
     }
     private func scroll(_ line: Line, shelf: Shelf, to offset: CGFloat) {
@@ -48,6 +50,7 @@ import XCTest
         case .images: line.setScrollOffset(offset)
         case .texts: line.texts.scroll(-offset, width: line.viewportWidth)
         case .links: line.links.scroll(-offset, width: line.viewportWidth)
+        case .files: line.files.scroll(-offset, width: line.viewportWidth)
         }
     }
 
@@ -187,7 +190,7 @@ import XCTest
         XCTAssertTrue(line.quickSelectionIDs.isEmpty)
         XCTAssertFalse(keyboard.handle(key(18, text: "1")))
         line.finishShelfSearchEditing(.images, selectFirst: false)
-        for shelf in Shelf.allCases {
+        for shelf in ShelfPresentation.all.shelves {
             line.focusShelf(shelf, requestFocus: false)
             let ids = displayed(line, shelf: shelf)
             XCTAssertEqual(ids.count, 15)

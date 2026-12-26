@@ -42,6 +42,10 @@ enum LinkThumbnail {
     private let address = NSTextField(wrappingLabelWithString: "")
     private let status = NSTextField(labelWithString: "")
     private let thumbs = ThumbnailStore()
+    private let details = FileDetails()
+    private let open = NSButton()
+    private let reveal = NSButton()
+    private var isFile: Bool { record.kind == .file }
     private var record: LibraryRecord
     private var displayedID: UUID?
     private var displayedThumbnail: String?
@@ -49,6 +53,7 @@ enum LinkThumbnail {
     var onKey: ((NSEvent) -> Bool)?
     var onClose: (() -> Void)?
     var onOpen: (URL) -> Void = { ExternalOpen.openWebURL($0) }
+    var onOpenFile: (URL) -> Void = { NSWorkspace.shared.open($0) }
     private(set) var hasThumbnail = false
     init(record: LibraryRecord, keyboardBindings: KeyboardBindings? = nil, window existing: ActionPreviewPanel? = nil) {
         self.record = record
@@ -56,7 +61,7 @@ enum LinkThumbnail {
         window = makePreviewPanel(size: NSSize(width: min(660, visible.width * 0.8), height: min(650, visible.height * 0.85)), reusing: existing)
         super.init()
         controls.keyboardBindings = keyboardBindings ?? KeyboardBindings(defaults: .standard)
-        window.title = L("Link preview"); window.delegate = self; window.level = .floating
+        window.delegate = self; window.level = .floating
         window.isReleasedWhenClosed = false; window.hidesOnDeactivate = false
         window.collectionBehavior = [.fullScreenAuxiliary, .canJoinAllSpaces]
         window.isOpaque = false; window.backgroundColor = .clear; window.hasShadow = true; window.isMovableByWindowBackground = true
@@ -74,14 +79,15 @@ enum LinkThumbnail {
         address.font = .systemFont(ofSize: 11); address.textColor = .secondaryLabelColor; address.maximumNumberOfLines = 2
         status.font = .systemFont(ofSize: 11); status.textColor = .secondaryLabelColor
         for label in [title, detail, address, status] { label.setContentCompressionResistancePriority(.defaultLow, for: .horizontal) }
-        let open = NSButton(title: L("Open in browser"), target: self, action: #selector(openLink)); open.bezelStyle = .rounded
+        open.target = self; open.action = #selector(openLink); open.bezelStyle = .rounded
+        reveal.title = L("Show in Finder"); reveal.target = self; reveal.action = #selector(revealFile); reveal.bezelStyle = .rounded
         let stack = NSStackView(); stack.orientation = .vertical; stack.alignment = .leading; stack.spacing = 12
         stack.setViews([image, title, detail, address], in: .top)
         let scroll = NSScrollView(); scroll.drawsBackground = false; scroll.borderType = .noBorder
         let document = LinkPreviewDocument(); document.translatesAutoresizingMaskIntoConstraints = false
         scroll.hasVerticalScroller = true; scroll.scrollerStyle = .overlay; scroll.documentView = document
         document.addSubview(stack)
-        let footer = NSStackView(views: [open, status]); footer.spacing = 12
+        let footer = NSStackView(views: [open, reveal, status]); footer.spacing = 12
         for view in [controls, scroll, footer] { view.translatesAutoresizingMaskIntoConstraints = false; surface.addSubview(view) }
         stack.translatesAutoresizingMaskIntoConstraints = false
         NSLayoutConstraint.activate([
@@ -101,12 +107,22 @@ enum LinkThumbnail {
             return self.onKey?(event) ?? false
         }
         thumbs.onLoad = { [weak self] in self?.refreshThumbnail() }
+        details.onLoad = { [weak self] in guard let self, self.isFile else { return }; self.showFile() }
         replace(record)
     }
     func replace(_ record: LibraryRecord) {
         let changedImage = displayedID != record.id || displayedThumbnail != record.thumbnailPath
         if displayedID != record.id { copiedUntil = .distantPast }
         self.record = record; title.stringValue = record.displayTitle
+        window.title = isFile ? L("File preview") : L("Link preview")
+        open.title = isFile ? L("Open file") : L("Open in browser"); reveal.isHidden = !isFile
+        image.setAccessibilityLabel(isFile ? L("File preview") : L("Link thumbnail"))
+        if isFile {
+            address.stringValue = record.path ?? ""
+            if changedImage { hasThumbnail = false; showPlaceholder(); if let url = record.fileURL { details.request([url], pixels: 1000) } }
+            displayedID = record.id; displayedThumbnail = nil
+            showFile(); return
+        }
         detail.stringValue = [record.author, record.linkURL?.host].compactMap { $0 }.joined(separator: " · ")
         address.stringValue = record.originalURL ?? ""
         if Date() >= copiedUntil { status.stringValue = record.metadataState == "failed" ? L("Preview unavailable; your link is saved") : controls.keyboardBindings.title(.open) + " · " + L("Open in browser") }
@@ -116,7 +132,17 @@ enum LinkThumbnail {
         }
         displayedID = record.id; displayedThumbnail = record.thumbnailPath
     }
-    private func showPlaceholder() { image.imageScaling = .scaleNone; image.image = NSImage(systemSymbolName: "link", accessibilityDescription: L("Link"))?.withSymbolConfiguration(NSImage.SymbolConfiguration(pointSize: 48, weight: .light)) }
+    private func showFile() {
+        guard let url = record.fileURL else { return }
+        let info = details.info(url)
+        detail.stringValue = info?.summary ?? ""
+        if Date() >= copiedUntil { status.stringValue = info?.missing == true ? L("The file was moved or deleted") : controls.keyboardBindings.title(.open) + " · " + L("Open file") }
+        open.isEnabled = info?.missing != true; reveal.isEnabled = info?.missing != true
+        if info?.missing != true, let picture = details.image(url) {
+            image.imageScaling = .scaleProportionallyUpOrDown; image.image = picture; hasThumbnail = true
+        }
+    }
+    private func showPlaceholder() { open.isEnabled = true; image.imageScaling = .scaleNone; image.image = NSImage(systemSymbolName: isFile ? "doc" : "link", accessibilityDescription: isFile ? L("File") : L("Link"))?.withSymbolConfiguration(NSImage.SymbolConfiguration(pointSize: 48, weight: .light)) }
     private func refreshThumbnail() {
         if let path = record.thumbnailPath, let thumbnail = thumbs.image(for: URL(fileURLWithPath: path), pixels: 1000) {
             image.imageScaling = .scaleProportionallyUpOrDown
@@ -126,13 +152,21 @@ enum LinkThumbnail {
     }
     func flashCopied() {
         copiedUntil = Date().addingTimeInterval(1.2); let id = record.id
-        status.stringValue = L("Link copied")
+        status.stringValue = isFile ? L("File copied") : L("Link copied")
         DispatchQueue.main.asyncAfter(deadline: .now() + 1.25) { [weak self] in
             guard let self, self.record.id == id, Date() >= self.copiedUntil else { return }; self.replace(self.record)
         }
     }
     func show() { window.makeKeyAndOrderFront(nil) }
     func windowWillClose(_ notification: Notification) { onClose?() }
-    func openCurrent() { if let url = record.linkURL, let safe = ExternalOpen.allowedWebURL(url) { onOpen(safe) } }
+    func openCurrent() {
+        if isFile {
+            guard let url = record.fileURL else { return }
+            if !FileManager.default.fileExists(atPath: url.path) { details.request([url], pixels: 1000) } else { onOpenFile(url) }
+            return
+        }
+        if let url = record.linkURL, let safe = ExternalOpen.allowedWebURL(url) { onOpen(safe) }
+    }
+    @objc private func revealFile() { if let url = record.fileURL { NSWorkspace.shared.activateFileViewerSelecting([url]) } }
     @objc private func openLink() { openCurrent() }
 }

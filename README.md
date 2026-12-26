@@ -2,7 +2,7 @@
 
 **A place for everything you copy.**
 
-Images, text and links, close at hand. Keep recent copies on three shelves, save what matters in a local Library, and move through it all with your keyboard.
+Images, text, links and files, close at hand. Keep recent copies on their own shelves, save what matters in a local Library, and move through it all with your keyboard.
 
 [Türkçe README](README.tr.md) · [Download for Mac](https://github.com/orkunisitmak/clipboardline/releases/latest) · [Download for Windows x64](https://github.com/orkunisitmak/clipboardline/releases/latest) · [Explore source](https://github.com/orkunisitmak/clipboardline) · [Screenshots and demos](https://orkunisitmak.github.io/clipboardline/#demo)
 
@@ -13,7 +13,7 @@ Images, text and links, close at hand. Keep recent copies on three shelves, save
 ## Your first five minutes
 
 1. **Install and open.** Download the latest Mac release, move the app to Applications and open it. ClipBoardLine lives in the menu bar. On Windows, run the x64 installer; ClipBoardLine lives in the system tray.
-2. **Choose what to collect.** In Settings → Sources, enable image or text capture. Both start off on Mac and Windows, so only links are collected until you turn them on. Standalone-link capture defaults on and can be disabled. Choose screenshot handling separately.
+2. **Choose what to collect.** In Settings → Sources, enable image, text or file capture. All three start off on Mac and Windows, so only links are collected until you turn them on. Standalone-link capture defaults on and can be disabled. Choose screenshot handling separately.
 3. **Browse without breaking your flow.** Press ⌃⌥T, use the arrow keys and press Space to preview. Enter copies and closes the shelves; focus returns to the previous app.
 4. **Keep the useful things.** Press P to pin, ⇧P to choose a folder or ⌥P to add a useful name. Tagged or filed records remain after normal history expires.
 5. **Make it your own.** Set retention for each content type, record shortcuts, choose colors and toggle automatic update checks in Settings.
@@ -23,6 +23,10 @@ Images, text and links, close at hand. Keep recent copies on three shelves, save
 | Feature | What it does |
 | --- | --- |
 | **Three independent shelves** | Browse Images, Texts and Links as separate horizontal rows. Toggle each row, switch the active shelf, filter pinned items and scroll through older copies. Opening selects only the first available image; if Images is hidden or empty, the first available item in the next visible shelf is selected. |
+| **One stacked line** | Turn on **Settings → General → Stack shelves on one line** to share a single rope: images on the left, then files, links and texts, each in its own stack with the newest card on top. ←/→ browse a stack, ↑/↓ or Tab move between stacks. |
+| **A Files shelf** | Turn on **Settings → Sources → Hang copied files** and files copied in Finder or File Explorer hang on their own shelf with a picture, name and size. Copy or drag a card to hand over the file itself. ClipBoardLine keeps only the location: it never copies, moves or deletes the file, and a file that was moved or deleted is dimmed. |
+| **Ready texts** | Press R on a text you use all the time. It stays pinned and first on the text shelf; new copies, S and history limits leave it there until you press R again. |
+| **Links from QR codes** | A web address in a QR code of a new screenshot or copied image is added to Links. Codes are read on your device and the site is not contacted until you ask for a preview. Turn it off in Settings → Sources. |
 | **Screenshot and clipboard capture** | Handle screenshots instantly, watch up to three additional image folders, and optionally collect copied images or text. Clipboard image and text collection are independent opt-ins. Text and link copies arrive silently without opening the shelves. |
 | **A local Library** | A normal resizable window with grid and column-based list views, a folder/tag sidebar and an auto-saving editable inspector. Create notes, edit titles and content, and organize images, text and links together. Full screen is optional. |
 | **Pin, name, file and tag** | Pin and favorite are one action. Pins, folder membership or tags retain an item beyond ordinary history expiry. Use nested virtual folders and multiple tags; name-and-pin supports a sequential batch workflow. |
@@ -90,10 +94,11 @@ This table lists macOS defaults. The complete [Windows keymap](#windows-default-
 | --- | --- | --- |
 | `⇧S` | Search visible shelves | One query across enabled image OCR, text and link rows. Enter or ↑/↓ leaves the search editor for result browsing; press Enter again to copy. |
 | `⌘K` | Open Actions | Shelves, Library, previews and Settings. ↑/↓ selects; Enter runs; Esc closes. |
-| `⇧I / ⇧T / ⇧L` | Toggle Images / Texts / Links | While shelves are focused. Closing the final row closes the shelves. |
+| `R` | Make a ready text / release it | Selected texts on the shelf or in Library. |
+| `⇧I / ⇧T / ⇧L / ⇧F` | Toggle Images / Texts / Links / Files | While shelves are focused. Closing the final row closes the shelves. |
 | `⇧⌘B` | Toggle all shelves / active shelf | While shelves are focused. |
 | `⌘F` | Focus Library search | Library; preserves native text editing. |
-| `⌘0 / ⌘1 / ⌘2 / ⌘3` | Filter all / images / text / links | Library only. |
+| `⌘0 / ⌘1 / ⌘2 / ⌘3 / ⌘4` | Filter all / images / text / links / files | Library only. |
 
 ### Preview and image editing
 
@@ -102,7 +107,7 @@ This table lists macOS defaults. The complete [Windows keymap](#windows-default-
 | `Space` | Open / close preview | Focused content; while typing, Space remains text. |
 | `Esc` | Close preview, search or shelf | Editing modes finish/cancel their own operation first. |
 | `E` | Edit text preview | Enter adds a newline while editing; ⌘Enter or Esc saves and finishes. |
-| `⌘O` | Open link in browser | Selected link in Library or a link preview; ⌘Enter is reserved for paste. |
+| `⌘O` | Open link in browser, or open file | Selected link or file in Library or its preview; ⌘Enter is reserved for paste. |
 | `⇧⌘C` | Copy recognized text from image | Image selection or image preview; local OCR. |
 | `M` | Enter / finish markup | Focused shelf photo or image preview. H selects the marker; drag to draw. |
 | `C` | Open crop | Image preview or markup. Drag/move/resize the area; Enter applies; Esc cancels. |
@@ -154,7 +159,7 @@ These are the Windows defaults, separate from the macOS table. Control replaces 
 | `Ctrl+Click / Shift+Click` | Individual / range selection | Use modifiers or Select items mode to select without copying. A plain shelf click copies and keeps shelves open; Library clicks select, and double-click previews. |
 | `Shift+S` | Search visible shelves | One literal query across enabled image OCR, text and link rows. Hidden shelves are excluded. |
 | `Ctrl+F` | Focus Library search | Library browsing only. Native editing fields keep their shortcuts. |
-| `Ctrl+0 / Ctrl+1 / Ctrl+2 / Ctrl+3` | All / images / text / links | Library type filters only. |
+| `Ctrl+0 / Ctrl+1 / Ctrl+2 / Ctrl+3 / Ctrl+4` | All / images / text / links / files | Library type filters only. |
 | `Ctrl+K` | Open Actions | Shelves, Library, previews and Settings, including text-preview editing with the modified shortcut. Type to filter; ↑/↓ choose; Enter runs; Esc closes. |
 | `Enter / ↑ / ↓ / Esc in search` | Leave or close search | Enter or arrows focus results; press Enter again to copy. Esc clears the query and closes shelf search. |
 
@@ -179,7 +184,8 @@ These are the Windows defaults, separate from the macOS table. Control replaces 
 
 | Default | Action | Where / details |
 | --- | --- | --- |
-| `Shift+I / Shift+T / Shift+L` | Toggle Images / Texts / Links | While shelves are focused. Closing the last row hides the shelves. |
+| `R` | Make a ready text / release it | Selected texts on the shelf or in Library. |
+| `Shift+I / Shift+T / Shift+L / Shift+F` | Toggle Images / Texts / Links / Files | While shelves are focused. Closing the last row hides the shelves. |
 | `Ctrl+Shift+B` | All shelves / active shelf | Shelves only; Library type filters are separate. |
 
 ### Windows · Preview, text and image editing
@@ -188,7 +194,7 @@ These are the Windows defaults, separate from the macOS table. Control replaces 
 | --- | --- | --- |
 | `Space` | Open / close preview | While browsing. In text fields it types a space; in image editing it is held to pan. |
 | `Esc` | Close current layer | Outside editing: closes preview, then search, then hides the app. Dialogs and editors use the rules below. |
-| `Ctrl+O` | Open selected link in browser | Selected link in Library or a link preview; Ctrl+Enter remains paste. |
+| `Ctrl+O` | Open selected link in browser, or open file | Selected link or file in Library or its preview; Ctrl+Enter remains paste. |
 | `Ctrl+Shift+C` | Copy recognized image text | Selected image or image preview; local English/Turkish OCR. Keeps browsing open. |
 | `E` | Edit text | In a text preview. Enter adds a newline; Ctrl+Enter or Esc saves and finishes. |
 | `M` | Enter / finish image markup | Focused shelf photo: open markup directly. Still-image preview: enter/finish markup. Recording preview: open Trim. Native recording acceptance is pending. |

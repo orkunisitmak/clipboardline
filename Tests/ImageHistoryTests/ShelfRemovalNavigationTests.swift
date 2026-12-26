@@ -40,13 +40,14 @@ import XCTest
         case .images: line.displayItems.filter { !$0.falling }.map(\.id)
         case .texts: line.texts.displayEntries.map(\.id)
         case .links: line.links.displayEntries.map(\.id)
+        case .files: line.files.displayEntries.map(\.id)
         }
     }
     private func focused(_ line: Line, _ shelf: Shelf) -> UUID? {
-        switch shelf { case .images: line.focusedID; case .texts: line.texts.focusedID; case .links: line.links.focusedID }
+        switch shelf { case .images: line.focusedID; case .texts: line.texts.focusedID; case .links: line.links.focusedID; case .files: line.files.focusedID }
     }
     private func selected(_ line: Line, _ shelf: Shelf) -> Set<UUID> {
-        switch shelf { case .images: line.selectedIDs; case .texts: line.texts.selectedIDs; case .links: line.links.selectedIDs }
+        switch shelf { case .images: line.selectedIDs; case .texts: line.texts.selectedIDs; case .links: line.links.selectedIDs; case .files: line.files.selectedIDs }
     }
     private func select(_ id: UUID, on shelf: Shelf, in line: Line, toggle: Bool = false) {
         line.focusShelf(shelf, requestFocus: false)
@@ -54,11 +55,12 @@ import XCTest
         case .images: line.select(id, toggle: toggle)
         case .texts: line.texts.select(id, toggle: toggle, width: line.viewportWidth)
         case .links: line.links.select(id, toggle: toggle, width: line.viewportWidth)
+        case .files: line.files.select(id, toggle: toggle, width: line.viewportWidth)
         }
     }
     private func search(_ line: Line) {
         line.beginShelfSearch(.images); line.updateShelfSearch("removalmatch", for: .images)
-        wait { Shelf.allCases.allSatisfy { self.ids(line, $0).count == 4 } && !line.shelfSearchIsSearching }
+        wait { ShelfPresentation.all.shelves.allSatisfy { self.ids(line, $0).count == 4 } && !line.shelfSearchIsSearching }
         line.finishShelfSearchEditing(.images, selectFirst: false)
     }
 
@@ -67,7 +69,7 @@ import XCTest
         let store = try LibraryStore(defaults: f.defaults, inbox: f.inbox, now: { f.date })
         try populate(store, fixture: f)
         let line = line(f, store: store), keyboard = keyboard(line)
-        for shelf in Shelf.allCases {
+        for shelf in ShelfPresentation.all.shelves {
             let original = ids(line, shelf)
             select(original[1], on: shelf, in: line)
             for next in original.dropFirst(2) {
@@ -93,7 +95,7 @@ import XCTest
         // falls back to the first selected item rather than jumping arbitrarily.
         let selections = [[1, 2], [4, 1], [1, 3, 3], [4, 5]]
         let expected = [3, 2, 2, 3]
-        for shelf in Shelf.allCases {
+        for shelf in ShelfPresentation.all.shelves {
             for (index, sequence) in selections.enumerated() {
                 let f = try SyntheticFixture(); defer { f.cleanup() }
                 let store = try LibraryStore(defaults: f.defaults, inbox: f.inbox, now: { f.date })
@@ -116,7 +118,7 @@ import XCTest
         try populate(store, fixture: f)
         let line = line(f, store: store), keyboard = keyboard(line)
         search(line)
-        for shelf in Shelf.allCases {
+        for shelf in ShelfPresentation.all.shelves {
             line.focusShelf(shelf, requestFocus: false); line.setActiveFavorites(true)
             wait { self.ids(line, shelf).count == 2 && !line.shelfSearchIsSearching }
             let visible = ids(line, shelf)
@@ -143,7 +145,7 @@ import XCTest
         try populate(store, fixture: f)
         let line = line(f, store: store), keyboard = keyboard(line)
         let db = try LibraryDatabase(url: store.databaseURL)
-        for shelf in Shelf.allCases {
+        for shelf in ShelfPresentation.all.shelves {
             let original = ids(line, shelf)
             select(original[1], on: shelf, in: line); select(original[2], on: shelf, in: line, toggle: true)
             try db.execute("CREATE TRIGGER fail_test_removal BEFORE UPDATE ON items WHEN NEW.shelf=0 BEGIN SELECT RAISE(ABORT,'fixture failure'); END")
@@ -163,7 +165,7 @@ import XCTest
         try populate(store, fixture: f)
         let line = line(f, store: store), keyboard = keyboard(line)
         line.setViewportWidth(320)
-        for shelf in Shelf.allCases {
+        for shelf in ShelfPresentation.all.shelves {
             let values = ids(line, shelf)
             select(values[2], on: shelf, in: line)
             XCTAssertTrue(keyboard.handle(key(124, .command))); XCTAssertEqual(focused(line, shelf), values.last)
@@ -194,7 +196,7 @@ import XCTest
         app.showPreview(line.displayItems[1].id)
         let panel = try XCTUnwrap(app.preview?.window as? ActionPreviewPanel)
         defer { panel.close() }
-        for shelf in Shelf.allCases {
+        for shelf in ShelfPresentation.all.shelves {
             if shelf != .images { XCTAssertTrue(panel.onKey?(key(125)) ?? false) }
             let values = ids(line, shelf)
             XCTAssertEqual(app.previewSession?.shelf, shelf)

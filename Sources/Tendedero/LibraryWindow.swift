@@ -344,8 +344,8 @@ final class LibraryNativeWindow: NSWindow {
         VStack(spacing: 0) {
             HStack(spacing: 12) {
                 Picker(L("Content type"), selection: Binding(get: { model.query.kind?.rawValue ?? "all" }, set: { model.setKind(LibraryKind(rawValue: $0)) })) {
-                    Text(L("All")).tag("all"); Text(L("Images")).tag("image"); Text(L("Texts")).tag("text"); Text(L("Links")).tag("link")
-                }.pickerStyle(.segmented).labelsHidden().frame(maxWidth: 330)
+                    Text(L("All")).tag("all"); Text(L("Images")).tag("image"); Text(L("Texts")).tag("text"); Text(L("Links")).tag("link"); Text(L("Files")).tag("file")
+                }.pickerStyle(.segmented).labelsHidden().frame(maxWidth: 400)
                 Spacer(minLength: 12)
                 if model.query.hasFilters {
                     Button(L("Clear filters")) { model.clearFilters() }.controlSize(.small)
@@ -390,7 +390,7 @@ final class LibraryNativeWindow: NSWindow {
     }
     private var historyHint: String {
         if let kind = model.query.kind { return String(format: L("Unsaved copies are kept for %d days"), line.retentionDays(for: kind)) }
-        return LibraryKind.allCases.map { kind in (kind == .image ? L("Images") : kind == .text ? L("Texts") : L("Links")) + ": " + String(format: L("Keep for %d days"), line.retentionDays(for: kind)) }.joined(separator: " · ")
+        return LibraryKind.allCases.map { kind in kind.title + ": " + String(format: L("Keep for %d days"), line.retentionDays(for: kind)) }.joined(separator: " · ")
     }
 }
 
@@ -443,7 +443,7 @@ final class LibraryNativeWindow: NSWindow {
         } else if let record = model.inspected {
             ScrollView {
                 VStack(alignment: .leading, spacing: 18) {
-                    HStack { Label(record.kind == .text ? L("Text") : record.kind == .image ? L("Image") : L("Link"), systemImage: record.kind == .image ? "photo" : record.kind == .text ? "text.alignleft" : "link").font(.caption.weight(.semibold)).foregroundStyle(.secondary); Spacer(); Button { model.onPreview?(record.id) } label: { Image(systemName: "arrow.up.left.and.arrow.down.right") }.help(L("Preview")) }
+                    HStack { Label(record.kind.itemTitle, systemImage: record.kind.icon).font(.caption.weight(.semibold)).foregroundStyle(.secondary); Spacer(); Button { model.onPreview?(record.id) } label: { Image(systemName: "arrow.up.left.and.arrow.down.right") }.help(L("Preview")) }
                     TextField(record.displayTitle.isEmpty ? L("Title") : record.displayTitle, text: $model.draftTitle, axis: .vertical).font(.system(size: 16, weight: .semibold)).textFieldStyle(.plain).accessibilityLabel(L("Title")).accessibilityIdentifier("library-detail-name")
                     if record.kind == .text {
                         VStack(alignment: .leading, spacing: 7) { Text(L("Text")).font(.caption).foregroundStyle(.secondary); TextEditor(text: $model.draftText).font(.system(size: 13)).scrollContentBackground(.hidden).frame(minHeight: 150, maxHeight: 260).padding(8).background(Color(nsColor: .controlBackgroundColor), in: RoundedRectangle(cornerRadius: 8)).accessibilityLabel(L("Text")).accessibilityIdentifier("library-detail-text") }
@@ -453,6 +453,16 @@ final class LibraryNativeWindow: NSWindow {
                         Button(L("Open in browser")) { ExternalOpen.openWebURL(url) }
                         if record.metadataState == "failed" { Text(L("Preview unavailable; your link is saved")).font(.caption).foregroundStyle(.secondary) }
                         Button(L("Refresh link preview")) { actions?.onRefreshLink?(record.id) }.controlSize(.small)
+                    }
+                    if record.kind == .text {
+                        Toggle(isOn: Binding(get: { record.readyAt != nil }, set: { model.setReady([record.id], $0) })) {
+                            Text(L("Ready text")); Text(L("Always pinned and first on the text shelf.")).font(.caption).foregroundStyle(.secondary)
+                        }.disabled(record.deletedAt != nil)
+                    }
+                    if record.kind == .file, let url = record.fileURL {
+                        Text(url.path).font(.caption).foregroundStyle(.secondary).textSelection(.enabled)
+                        HStack { Button(L("Open file")) { model.open() }; Button(L("Show in Finder")) { model.reveal() } }.controlSize(.small)
+                        Text(L("ClipBoardLine keeps the location, not a copy of the file.")).font(.caption).foregroundStyle(.secondary)
                     }
                     if record.kind == .image { Button(L("Open file")) { model.open() } }
                     HStack { Button(L("Copy")) { model.copy() }; Button(record.favorite ? L("Unpin") : L("Pin favorite")) { model.favorite() } }.controlSize(.small)

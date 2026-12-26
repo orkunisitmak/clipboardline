@@ -36,13 +36,14 @@ import XCTest
         case .images: line.displayItems.filter { !$0.falling && !$0.isRecording }.map(\.id)
         case .texts: line.texts.displayEntries.map(\.id)
         case .links: line.links.displayEntries.map(\.id)
+        case .files: line.files.displayEntries.map(\.id)
         }
     }
     private func selected(_ line: Line, _ shelf: Shelf) -> Set<UUID> {
-        switch shelf { case .images: line.selectedIDs; case .texts: line.texts.selectedIDs; case .links: line.links.selectedIDs }
+        switch shelf { case .images: line.selectedIDs; case .texts: line.texts.selectedIDs; case .links: line.links.selectedIDs; case .files: line.files.selectedIDs }
     }
     private func show(_ app: AppDelegate, shelf: Shelf, id: UUID) {
-        switch shelf { case .images: app.showPreview(id); case .texts: app.showTextPreview(id); case .links: app.showLinkPreview(id) }
+        switch shelf { case .images: app.showPreview(id); case .texts: app.showTextPreview(id); case .links: app.showLinkPreview(id); case .files: app.showShelfPreview(.files, id: id) }
     }
     private func assertCurrent(_ app: AppDelegate, panel: ActionPreviewPanel, shelf: Shelf, id: UUID,
                                file: StaticString = #filePath, line: UInt = #line) {
@@ -58,7 +59,7 @@ import XCTest
         let store = try LibraryStore(defaults: f.defaults, inbox: f.inbox, now: { f.date })
         try populate(store, fixture: f)
         let line = line(f, store: store)
-        for shelf in Shelf.allCases {
+        for shelf in ShelfPresentation.all.shelves {
             let original = ids(line, shelf)
             line.selectAll(); line.texts.selectAll(); line.links.selectAll()
             let session = ShelfPreviewSession(line: line, shelf: shelf, id: original[1])
@@ -83,7 +84,7 @@ import XCTest
         let store = try LibraryStore(defaults: f.defaults, inbox: f.inbox, now: { f.date })
         try populate(store, fixture: f)
         let line = line(f, store: store), app = AppDelegate(line: line, watchesFiles: false)
-        for shelf in Shelf.allCases {
+        for shelf in ShelfPresentation.all.shelves {
             let original = ids(line, shelf)
             line.selectAll(); line.texts.selectAll(); line.links.selectAll()
             show(app, shelf: shelf, id: original[1])
@@ -111,7 +112,7 @@ import XCTest
         var imageCopies = [URL](), textCopies = [String]()
         let line = line(f, store: store, copyImage: { imageCopies.append($0) }, copyText: { textCopies.append($0) })
         let app = AppDelegate(line: line, watchesFiles: false)
-        for shelf in Shelf.allCases {
+        for shelf in ShelfPresentation.all.shelves {
             let id = try XCTUnwrap(ids(line, shelf).first)
             show(app, shelf: shelf, id: id)
             let panel = try XCTUnwrap(app.previewWindow), number = panel.windowNumber
@@ -138,7 +139,7 @@ import XCTest
         let store = try LibraryStore(defaults: f.defaults, inbox: f.inbox, now: { f.date })
         try populate(store, fixture: f, count: 4)
         let line = line(f, store: store)
-        for shelf in Shelf.allCases {
+        for shelf in ShelfPresentation.all.shelves {
             let values = ids(line, shelf)
             try store.toggleFavorite([values[0], values[2]])
             line.focusShelf(shelf, requestFocus: false); line.setActiveFavorites(true)
@@ -147,10 +148,10 @@ import XCTest
         _ = try store.captureImage(f.image())
         _ = try store.captureLink(try XCTUnwrap(URL(string: "https://example.com/outside")))
         line.beginShelfSearch(.images); line.updateShelfSearch("previewremove", for: .images)
-        wait { Shelf.allCases.allSatisfy { self.ids(line, $0).count == 2 } && !line.shelfSearchIsSearching }
+        wait { ShelfPresentation.all.shelves.allSatisfy { self.ids(line, $0).count == 2 } && !line.shelfSearchIsSearching }
         line.finishShelfSearchEditing(.images, selectFirst: false)
         let app = AppDelegate(line: line, watchesFiles: false)
-        for shelf in Shelf.allCases {
+        for shelf in ShelfPresentation.all.shelves {
             let original = ids(line, shelf)
             show(app, shelf: shelf, id: original[0])
             let panel = try XCTUnwrap(app.previewWindow)
@@ -174,7 +175,7 @@ import XCTest
         try populate(store, fixture: f)
         let line = line(f, store: store), app = AppDelegate(line: line, watchesFiles: false)
         let db = try LibraryDatabase(url: store.databaseURL)
-        for shelf in Shelf.allCases {
+        for shelf in ShelfPresentation.all.shelves {
             let original = ids(line, shelf)
             show(app, shelf: shelf, id: original[1])
             let panel = try XCTUnwrap(app.previewWindow), session = try XCTUnwrap(app.previewSession), surface = panel.contentView

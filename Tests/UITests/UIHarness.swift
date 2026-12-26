@@ -319,7 +319,7 @@ import QuartzCore
     let pixels=try Data(contentsOf:source)
     let counts:[LibraryKind:Int]=[.image:line.items.count,.text:line.texts.entries.count,.link:line.links.entries.count]
     var records=[LibraryRecord]()
-    for kind in LibraryKind.allCases {
+    for kind in [LibraryKind.image, .text, .link] {
      for index in (counts[kind] ?? 0)..<max(31,counts[kind] ?? 0) {
       f.date.addTimeInterval(1)
       var record=LibraryRecord(id:UUID(),kind:kind,createdAt:f.date,updatedAt:f.date)
@@ -333,6 +333,7 @@ import QuartzCore
        let url=URL(string:"https://example.com/paging/\(index + 1)")!
        record.originalURL=url.absoluteString;record.normalizedURL=LinkIdentity.normalized(url)
        record.metadataTitle=record.title;record.author="Synthetic fixture";record.thumbnailPath=source.path
+      case .file: continue
       }
       records.append(record)
      }
@@ -340,7 +341,7 @@ import QuartzCore
     try store.importRecords(records);pagingFixtureLoaded=true
    }
    _ = line.closeShelfSearch(requestFocus:false)
-   for shelf in Shelf.allCases {line.focusShelf(shelf,requestFocus:false);line.setActiveFavorites(false)}
+   for shelf in ShelfPresentation.all.shelves {line.focusShelf(shelf,requestFocus:false);line.setActiveFavorites(false)}
    line.setPresentation(.all,requestFocus:false);line.focusShelf(.images,requestFocus:false)
    line.cancelSelection();line.texts.cancelSelection();line.links.cancelSelection()
    line.setScrollOffset(0);line.texts.scroll(line.texts.scrollOffset,width:line.viewportWidth);line.links.scroll(line.links.scrollOffset,width:line.viewportWidth)
@@ -354,7 +355,7 @@ import QuartzCore
   guard !shelfStressLoaded,let source=line.items.first?.url,let pixels=try? Data(contentsOf:source) else{return}
   do {
    var records=[LibraryRecord]()
-   for kind in LibraryKind.allCases {
+   for kind in [LibraryKind.image, .text, .link] {
     for i in 0..<1000 {
      let date=f.date.addingTimeInterval(Double(i)+1)
      var record=LibraryRecord(id:UUID(),kind:kind,createdAt:date,updatedAt:date)
@@ -366,13 +367,14 @@ import QuartzCore
       record.originalURL="https://example.com/shelf-stress/\(i)"
       record.normalizedURL=LinkIdentity.normalized(URL(string:record.originalURL!)!)
       record.thumbnailPath=source.path;record.metadataTitle=record.title
+     case .file: continue
      }
      records.append(record)
     }
    }
    f.date.addTimeInterval(1001)
    try store.importRecords(records);shelfStressLoaded=true
-   for shelf in Shelf.allCases {line.focusShelf(shelf,requestFocus:false);line.setActiveFavorites(false)}
+   for shelf in ShelfPresentation.all.shelves {line.focusShelf(shelf,requestFocus:false);line.setActiveFavorites(false)}
    line.setPresentation(.all,requestFocus:false);line.revealed=false
    controlsWindow?.orderOut(nil);delegate.libraryController?.window?.orderOut(nil);openKeyboardLine()
   }catch{line.notice="Synthetic shelf stress fixture failed"}
@@ -536,7 +538,7 @@ import QuartzCore
    for stress in [false,true] {
     if stress {self.addShelfStress()}
     _ = self.line.closeShelfSearch(requestFocus:false)
-    for shelf in Shelf.allCases {self.line.focusShelf(shelf,requestFocus:false);self.line.setActiveFavorites(false)}
+    for shelf in ShelfPresentation.all.shelves {self.line.focusShelf(shelf,requestFocus:false);self.line.setActiveFavorites(false)}
     self.line.setPresentation(.all,requestFocus:false);self.line.focusShelf(.images,requestFocus:false)
     let menu=NSMenu();self.delegate.menuNeedsUpdate(menu)
     guard let index=menu.items.firstIndex(where:{$0.title==L("Show line") || $0.title==L("Hide line")}) else{
@@ -717,7 +719,7 @@ import QuartzCore
   let pagingRows:[Shelf:[UUID]]=[.images:line.displayItems.filter{!$0.falling}.map(\.id),.texts:line.texts.displayEntries.map(\.id),.links:line.links.displayEntries.map(\.id)]
   state["pagingOrderedIDs"]=Dictionary(uniqueKeysWithValues:pagingRows.map{($0.key.rawValue,$0.value.map(\.uuidString))})
   let activePagingRow=pagingRows[line.activeShelf] ?? [],quickPagingIDs=line.quickSelectionIDs
-  let pagingFocus:UUID?=switch line.activeShelf {case .images:line.focusedID;case .texts:line.texts.focusedID;case .links:line.links.focusedID}
+  let pagingFocus:UUID?=switch line.activeShelf {case .images:line.focusedID;case .texts:line.texts.focusedID;case .links:line.links.focusedID; case .files:line.files.focusedID}
   state["quickPage"]=["startOrdinal":quickPagingIDs.first.flatMap{activePagingRow.firstIndex(of:$0)}.map{$0 + 1} ?? 0,"total":activePagingRow.count,"numberedCount":quickPagingIDs.count,"focusedNumber":pagingFocus.flatMap{line.quickSelectionNumber($0,shelf:line.activeShelf)} ?? 0]
   state["activeActionIDs"] = line.activeActionIDs.map(\.uuidString)
   let actionIDs=Set(line.activeActionIDs + (delegate.previewSession.map{[$0.currentID]} ?? []) + (delegate.libraryController?.keyboardActionIDs ?? []))
@@ -810,8 +812,8 @@ import QuartzCore
   state["shelfSearchScope"]=line.presentation.shelves.map(\.rawValue)
   state["shelfSearchTotal"]=line.shelfSearchResultCount
   state["shelfSearchEditing"]=line.searchEditingShelf?.rawValue ?? "none"
-  state["shelfSearchQueries"]=Dictionary(uniqueKeysWithValues:Shelf.allCases.map{($0.rawValue,line.shelfSearch?.query(for:$0.libraryKind) ?? "")})
-  state["shelfSearchActive"]=Shelf.allCases.filter{line.shelfSearch?.isActive(for:$0.libraryKind)==true}.map(\.rawValue)
+  state["shelfSearchQueries"]=Dictionary(uniqueKeysWithValues:ShelfPresentation.all.shelves.map{($0.rawValue,line.shelfSearch?.query(for:$0.libraryKind) ?? "")})
+  state["shelfSearchActive"]=ShelfPresentation.all.shelves.filter{line.shelfSearch?.isActive(for:$0.libraryKind)==true}.map(\.rawValue)
   state["shelfSearchCounts"]=["images":line.displayItems.count,"texts":line.texts.displayEntries.count,"links":line.links.displayEntries.count]
   state["shelfFocusedColumns"]=["images":line.displayItems.firstIndex{$0.id == line.focusedID} ?? -1,"texts":line.texts.displayEntries.firstIndex{$0.id == line.texts.focusedID} ?? -1,"links":line.links.displayEntries.firstIndex{$0.id == line.links.focusedID} ?? -1]
   var searchFields=[[String:Any]]()

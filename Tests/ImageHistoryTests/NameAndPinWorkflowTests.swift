@@ -60,7 +60,7 @@ import XCTest
         var requested = [[UUID]](), singles = [UUID]()
         line.onNameAndPinBatchRequested = { requested.append($0) }
         line.onNameAndPinRequested = { singles.append($0) }
-        for shelf in Shelf.allCases {
+        for shelf in ShelfPresentation.all.shelves {
             line.focusShelf(shelf, requestFocus: false)
             line.selectAllActive()
             let expected = line.activeActionIDs
@@ -85,7 +85,7 @@ import XCTest
         var batches = [[UUID]](), singles = [UUID]()
         line.onNameAndPinBatchRequested = { batches.append($0) }
         line.onNameAndPinRequested = { singles.append($0) }
-        for shelf in Shelf.allCases {
+        for shelf in ShelfPresentation.all.shelves {
             line.focusShelf(shelf, requestFocus: false)
             line.selectAllActive()
             let expected = line.activeActionIDs
@@ -147,13 +147,13 @@ import XCTest
         let model = LibraryModel(store: store)
         wait { model.ids.count == 6 }
         let ordered = model.ids
-        let chosen = try LibraryKind.allCases.map { kind in try XCTUnwrap(records.first { $0.kind == kind }?.id) }.reversed()
+        let chosen = try [LibraryKind.image, .text, .link].map { kind in try XCTUnwrap(records.first { $0.kind == kind }?.id) }.reversed()
         for (index, id) in chosen.enumerated() { XCTAssertTrue(model.select(id, toggle: index > 0)) }
         let expected = ordered.filter { chosen.contains($0) }
         var requested = [[UUID]](); model.onNameAndPinBatchRequested = { requested.append($0) }
         XCTAssertTrue(model.handleKey(key(), editing: false))
         XCTAssertEqual(requested, [expected])
-        XCTAssertEqual(Set(try store.records(requested[0]).map(\.kind)), Set(LibraryKind.allCases))
+        XCTAssertEqual(Set(try store.records(requested[0]).map(\.kind)), Set([LibraryKind.image, .text, .link]))
         model.setKind(.text)
         wait { model.ids.count == 2 }
         model.selectAll()
@@ -171,7 +171,7 @@ import XCTest
         // Avoid starting application-wide clipboard watchers or global hotkeys.
         line.onNameAndPinBatchRequested = { [weak app] in app?.showNameAndPin($0) }
         defer { app.nameAndPinPicker?.window.close(); line.onNameAndPinBatchRequested = nil }
-        for shelf in Shelf.allCases {
+        for shelf in ShelfPresentation.all.shelves {
             line.focusShelf(shelf, requestFocus: false); line.selectAllActive()
             let expected = line.activeActionIDs, before = try store.records(expected)
             XCTAssertTrue(keyboard.handle(key()))
@@ -227,12 +227,13 @@ import XCTest
         let store = try LibraryStore(defaults: f.defaults, inbox: f.inbox, now: { f.date })
         try populate(f, store: store)
         let line = line(f, store: store), app = AppDelegate(line: line, watchesFiles: false)
-        for shelf in Shelf.allCases {
+        for shelf in ShelfPresentation.all.shelves {
             let id: UUID
             switch shelf {
             case .images: id = try XCTUnwrap(line.displayItems.first?.id); app.showPreview(id)
             case .texts: id = try XCTUnwrap(line.texts.displayEntries.first?.id); app.showTextPreview(id)
             case .links: id = try XCTUnwrap(line.links.displayEntries.first?.id); app.showLinkPreview(id)
+            case .files: id = try XCTUnwrap(line.files.displayEntries.first?.id); app.showShelfPreview(.files, id: id)
             }
             let panel = try XCTUnwrap(app.previewWindow)
             XCTAssertTrue(panel.onKey?(key()) ?? false)

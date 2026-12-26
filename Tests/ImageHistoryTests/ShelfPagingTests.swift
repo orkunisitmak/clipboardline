@@ -35,19 +35,21 @@ import XCTest
         case .images: line.displayItems.map(\.id)
         case .texts: line.texts.displayEntries.map(\.id)
         case .links: line.links.displayEntries.map(\.id)
+        case .files: line.files.displayEntries.map(\.id)
         }
     }
     private func focus(_ line: Line, _ shelf: Shelf) -> UUID? {
-        switch shelf { case .images: line.focusedID; case .texts: line.texts.focusedID; case .links: line.links.focusedID }
+        switch shelf { case .images: line.focusedID; case .texts: line.texts.focusedID; case .links: line.links.focusedID; case .files: line.files.focusedID }
     }
     private func offset(_ line: Line, _ shelf: Shelf) -> CGFloat {
-        switch shelf { case .images: line.scrollOffset; case .texts: line.texts.scrollOffset; case .links: line.links.scrollOffset }
+        switch shelf { case .images: line.scrollOffset; case .texts: line.texts.scrollOffset; case .links: line.links.scrollOffset; case .files: line.files.scrollOffset }
     }
     private func scroll(_ line: Line, _ shelf: Shelf, to value: CGFloat) {
         switch shelf {
         case .images: line.setScrollOffset(value)
         case .texts: line.texts.scroll(line.texts.scrollOffset - value, width: line.viewportWidth)
         case .links: line.links.scroll(line.links.scrollOffset - value, width: line.viewportWidth)
+        case .files: line.files.scroll(line.files.scrollOffset - value, width: line.viewportWidth)
         }
     }
     private func select(_ id: UUID, _ line: Line, _ shelf: Shelf, toggle: Bool = false) {
@@ -56,6 +58,7 @@ import XCTest
         case .images: line.select(id, toggle: toggle)
         case .texts: line.texts.select(id, toggle: toggle, width: line.viewportWidth)
         case .links: line.links.select(id, toggle: toggle, width: line.viewportWidth)
+        case .files: line.files.select(id, toggle: toggle, width: line.viewportWidth)
         }
     }
     private func wait(_ predicate: () -> Bool) {
@@ -69,10 +72,10 @@ import XCTest
         let store = try LibraryStore(defaults: f.defaults, inbox: f.inbox, now: { f.date })
         try populate(f, store: store, count: 23)
         let line = line(f, store: store, width: 1800), keyboard = keyboard(line)
-        for shelf in Shelf.allCases {
+        for shelf in ShelfPresentation.all.shelves {
             let values = ids(line, shelf)
             select(values[2], line, shelf); select(values[3], line, shelf, toggle: true)
-            let otherRows = Shelf.allCases.filter { $0 != shelf }
+            let otherRows = ShelfPresentation.all.shelves.filter { $0 != shelf }
             let otherOffsets = otherRows.map { offset(line, $0) }, otherFocus = otherRows.map { focus(line, $0) }
             XCTAssertEqual(line.activeIDs.count, 2)
             XCTAssertEqual(line.quickSelectionIDs, Array(values[0..<9]))
@@ -94,7 +97,7 @@ import XCTest
         let store = try LibraryStore(defaults: f.defaults, inbox: f.inbox, now: { f.date })
         try populate(f, store: store, count: 11)
         let line = line(f, store: store, width: 720), keyboard = keyboard(line)
-        for shelf in Shelf.allCases {
+        for shelf in ShelfPresentation.all.shelves {
             line.focusShelf(shelf, requestFocus: false)
             let values = ids(line, shelf)
             XCTAssertEqual(line.quickSelectionIDs, Array(values[0..<4]))
@@ -126,7 +129,7 @@ import XCTest
         let store = try LibraryStore(defaults: f.defaults, inbox: f.inbox, now: { f.date })
         try populate(f, store: store, count: 15)
         let line = line(f, store: store, width: 10000), keyboard = keyboard(line)
-        for shelf in Shelf.allCases {
+        for shelf in ShelfPresentation.all.shelves {
             line.setViewportWidth(10000); line.focusShelf(shelf, requestFocus: false); scroll(line, shelf, to: 0)
             let values = ids(line, shelf)
             XCTAssertTrue(keyboard.handle(key(124, .option)))
@@ -152,14 +155,14 @@ import XCTest
         _ = try store.captureImage(f.image()); _ = try store.captureText("Unrelated text")
         _ = try store.captureLink(try XCTUnwrap(URL(string: "https://example.com/unrelated")))
         let line = line(f, store: store, width: 720), keyboard = keyboard(line)
-        for shelf in Shelf.allCases {
+        for shelf in ShelfPresentation.all.shelves {
             let matches = Array(ids(line, shelf).dropFirst())
             try store.toggleFavorite(matches.enumerated().filter { $0.offset.isMultiple(of: 2) }.map(\.element))
         }
         line.beginShelfSearch(.images); line.updateShelfSearch("pagingmatch", for: .images)
         wait { !line.shelfSearchIsSearching && line.shelfSearchResultCount == 54 }
         line.finishShelfSearchEditing(.images, selectFirst: false)
-        for shelf in Shelf.allCases {
+        for shelf in ShelfPresentation.all.shelves {
             line.focusShelf(shelf, requestFocus: false); line.setActiveFavorites(true)
             wait { !line.shelfSearchIsSearching && self.ids(line, shelf).count == 9 }
             let visible = ids(line, shelf)
@@ -222,13 +225,14 @@ import XCTest
         let line = line(f, store: store, width: 720), app = AppDelegate(line: line, watchesFiles: false)
         var sharedWindow: NSWindow?
         defer { app.previewWindow?.close() }
-        for shelf in Shelf.allCases {
+        for shelf in ShelfPresentation.all.shelves {
             scroll(line, shelf, to: 0)
             let values = ids(line, shelf)
             switch shelf {
             case .images: app.showPreview(values[1])
             case .texts: app.showTextPreview(values[1])
             case .links: app.showLinkPreview(values[1])
+            case .files: app.showShelfPreview(.files, id: values[1])
             }
             let panel = try XCTUnwrap(app.previewWindow)
             if let sharedWindow { XCTAssertTrue(panel === sharedWindow) } else { sharedWindow = panel }
@@ -258,7 +262,7 @@ import XCTest
         resetLayout(); let f = try SyntheticFixture(); defer { f.cleanup(); resetLayout() }
         let store = try LibraryStore(defaults: f.defaults, inbox: f.inbox, now: { f.date })
         let line = line(f, store: store, width: 720), keyboard = keyboard(line)
-        for shelf in Shelf.allCases {
+        for shelf in ShelfPresentation.all.shelves {
             line.focusShelf(shelf, requestFocus: false)
             XCTAssertTrue(keyboard.handle(key(123, .option))); XCTAssertTrue(keyboard.handle(key(124, .option)))
             XCTAssertNil(focus(line, shelf)); XCTAssertTrue(line.activeIDs.isEmpty)

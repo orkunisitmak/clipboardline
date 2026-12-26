@@ -130,7 +130,7 @@ private final class LibraryNativeTable: NSTableView {
         let cell = tableView.makeView(withIdentifier: identifier, owner: self) as? NSTableCellView ?? makeCell(identifier)
         if identifier.rawValue == "title" {
             cell.textField?.stringValue = record?.displayTitle ?? L("Loading…"); cell.toolTip = record?.displayTitle
-            let icon = record?.kind == .image ? "photo" : record?.kind == .link ? "link" : "doc.text"
+            let icon = record?.kind == .text ? "doc.text" : record?.kind.icon ?? "doc.text"
             let url = record?.kind == .image ? record?.fileURL : record?.thumbnailPath.map { URL(fileURLWithPath: $0) }
             cell.imageView?.image = url.flatMap { thumbnails.image(for: $0, pixels: 96) } ?? NSImage(systemSymbolName: icon, accessibilityDescription: nil)
             if let badge = cell.viewWithTag(81) as? NSImageView {
@@ -139,7 +139,7 @@ private final class LibraryNativeTable: NSTableView {
                 badge.image = NSImage(systemSymbolName: copied ? "checkmark.circle.fill" : "pin.fill", accessibilityDescription: copied ? L("Copied") : L("Pin favorite"))
                 badge.contentTintColor = copied ? .systemGreen : .controlAccentColor
             }
-        } else if identifier.rawValue == "kind" { cell.textField?.stringValue = record.map { $0.kind == .image ? L("Images") : $0.kind == .text ? L("Texts") : L("Links") } ?? "" }
+        } else if identifier.rawValue == "kind" { cell.textField?.stringValue = record?.kind.title ?? "" }
         else if identifier.rawValue == "tags" { cell.textField?.stringValue = summary?.tagLabel ?? ""; cell.toolTip = summary?.tagLabel }
         else { cell.textField?.stringValue = record.map { Self.dateFormatter.string(from: $0.createdAt) } ?? "" }
         return cell

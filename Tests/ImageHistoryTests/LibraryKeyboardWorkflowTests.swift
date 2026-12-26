@@ -41,6 +41,7 @@ import XCTest
             case .image: record = try store.captureImage(f.image(name: "Keyboard image \(index).png"))
             case .text: record = try XCTUnwrap(store.captureText("Synthetic keyboard note \(index)"))
             case .link: record = try store.captureLink(try XCTUnwrap(URL(string: "https://example.com/keyboard-workflow/\(index)")))
+            case .file: record = try XCTUnwrap(store.captureFiles([f.image(name: "Copied file \(index).png")]).first)
             }
             try store.retain([record.id]); ids.insert(record.id, at: 0); f.date += 1
         }

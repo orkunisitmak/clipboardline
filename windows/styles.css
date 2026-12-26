@@ -10,6 +10,7 @@
   --image: #82b6e6;
   --text-color: #c99e70;
   --link: #87b39c;
+  --file: #a48fcf;
   --danger: #ff9b96;
   --card-width: 150px;
   --photo-height: 104px;
@@ -119,7 +120,32 @@ svg.rope path, svg.line path { fill: none; stroke: #a3a3a9; stroke-width: 1.1; v
 .card-controls .pinned { color: #389dff; }
 .card .link-thumb { flex: 0 0 auto; width: 100%; height: calc(var(--photo-height) * .38); object-fit: contain; border-radius: 8px; background: #12141333; }
 .card.kind-link .card-title { font-size: 10px; -webkit-line-clamp: 2; }
-.neutral .card.kind-text, .neutral .card.kind-link { background: #303033ee; }
+.card.kind-file { background: #322e3ced; border-color: #ffffff12; }
+.card.kind-file .card-title { display: block; font-size: 10px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.shelf .card.kind-file .card-caption { padding-left: 20px; }
+.card.missing-file > :not(.card-controls):not(.card-number) { opacity: .5; }
+.ready-badge { position: absolute; right: 6px; bottom: 6px; padding: 2px 7px; border-radius: 999px; background: #b27d40; color: white; font-size: 9px; font-weight: 600; pointer-events: none; }
+.neutral .card.kind-text, .neutral .card.kind-file, .neutral .card.kind-link { background: #303033ee; }
+.shelves.stacked { position: relative; grid-template-columns: repeat(var(--piles, 3), minmax(0, 1fr)); }
+.stacked .cards { overflow: hidden; }
+.stacked .card { position: absolute; top: 46px; }
+.stacked .card.kind-text, .stacked .card.kind-file, .stacked .card.kind-link { border-color: #ffffff4a; }
+/* Cards behind must not show through the one on top. */
+.stacked .card.kind-text { background: #36312f; }
+.stacked .card.kind-link { background: #2b3530; }
+.stacked .card.kind-file { background: #322e3c; }
+.neutral .stacked .card.kind-text, .neutral .stacked .card.kind-file, .neutral .stacked .card.kind-link, .stacked .card.kind-image > img { background: #303033; }
+.stacked .shelf-tools { white-space: nowrap; }
+/* A pile has a third of the width of a row. */
+@media (max-width: 1500px) {
+  .stacked .shelf-tools { gap: 0; padding: 1px 3px; }
+  .stacked .shelf-tools button { width: 21px; min-width: 21px; padding: 2px; }
+}
+@media (max-width: 1150px) {
+  .stacked .shelf-tools .selection-info, .stacked .shelf-tools [data-action="page-back"], .stacked .shelf-tools [data-action="page-next"] { display: none; }
+}
+.stacked .shelf-title { flex: 0 0 auto; }
+.stacked .shelf:not(.active-shelf) .shelf-tools { display: none; }
 .empty { display: grid; place-content: center; gap: 6px; min-height: 100px; padding: 24px; color: var(--muted); text-align: center; }
 .empty strong { color: var(--text); font-size: 15px; font-weight: 600; }
 .shelf .empty { min-height: 0; width: max-content; max-width: 75vw; margin: 20px auto; padding: 8px 13px; border: 1px solid #ffffff1b; border-radius: 999px; background: #303033ed; box-shadow: 0 5px 12px #0002; font-size: 11px; }
@@ -133,6 +159,7 @@ svg.rope path, svg.line path { fill: none; stroke: #a3a3a9; stroke-width: 1.1; v
 .scope-chip, .scope-chips > span { display: inline-flex; align-items: center; gap: 4px; padding: 3px 7px; border-radius: 999px; background: #ffffff0b; font-size: 10px; font-weight: 600; white-space: nowrap; }
 .scope-chip.image, .scope-chips [data-kind="image"] { background: #69a6df1f; color: var(--image); }
 .scope-chip.text, .scope-chips [data-kind="text"] { background: #c8934d1f; color: var(--text-color); }
+.scope-chip.file, .scope-chip.kind-file, .scope-chips [data-kind="file"] { background: #8c73bf1f; color: var(--file); }
 .scope-chip.link, .scope-chips [data-kind="link"] { background: #78ac871f; color: var(--link); }
 .search-hud header button { min-height: 24px; padding: 2px 5px; border: 0; background: none; color: var(--muted); font-size: 10px; }
 .search-hud small, .search-hud .count { color: var(--muted); font-size: 11px; font-variant-numeric: tabular-nums; }
@@ -176,6 +203,7 @@ svg.rope path, svg.line path { fill: none; stroke: #a3a3a9; stroke-width: 1.1; v
 .library-media { display: flex; flex: 0 0 120px; align-items: center; justify-content: center; width: 100%; min-height: 0; height: 120px; padding: 0; overflow: hidden; border-radius: 10px; background: #72a8d10d; }
 .kind-text .library-media { align-items: flex-start; justify-content: flex-start; padding: 12px; background: #c5935712; }
 .kind-link .library-media { background: #7baf8b12; }
+.kind-file .library-media { background: #8c73bf12; }
 .library-media img, .library-grid .card.kind-image > img { width: 100%; height: 100%; max-width: 100%; max-height: 120px; padding: 0; border: 0; border-radius: 10px; background: transparent; box-shadow: none; outline: none; object-fit: contain; }
 .library-media .card-body { font-size: 12px; line-height: 1.4; }
 .library-card-info { display: flex; flex-direction: column; gap: 5px; min-width: 0; min-height: 0; overflow: hidden; }

@@ -3,34 +3,33 @@ import SwiftUI
 struct TextShelfView: View {
     let line: Line
     @ObservedObject var texts: TextHistory
-    let width: CGFloat
+    let span: ShelfSpan
     var body: some View {
-        TextShelfContents(line: line, texts: texts, width: width, renderState: ShelfRenderState(line: line, shelf: .texts)).equatable()
+        TextShelfContents(line: line, texts: texts, span: span, renderState: ShelfRenderState(line: line, shelf: .texts)).equatable()
     }
 }
 
 private struct TextShelfContents: View, Equatable {
     let line: Line
     @ObservedObject var texts: TextHistory
-    let width: CGFloat
+    let span: ShelfSpan
     let renderState: ShelfRenderState
     static func == (lhs: Self, rhs: Self) -> Bool {
-        lhs.line === rhs.line && lhs.texts === rhs.texts && lhs.width == rhs.width && lhs.renderState == rhs.renderState
+        lhs.line === rhs.line && lhs.texts === rhs.texts && lhs.span == rhs.span && lhs.renderState == rhs.renderState
     }
     var body: some View {
         let entries = texts.displayEntries
         let quickNumbers = Dictionary(uniqueKeysWithValues: renderState.quickIDs.enumerated().map { ($0.element, $0.offset + 1) })
-        let range = Layout.visibleRange(count: entries.count, width: width, offset: texts.scrollOffset)
+        let slots = span.slots(count: entries.count, offset: texts.scrollOffset, top: texts.stackTop.index(in: entries))
         ZStack(alignment: .topLeading) {
             if entries.isEmpty {
                 Text(renderState.searchActive ? L("No matching items") : texts.favoritesOnly ? L("No matching items") + " · " + renderState.pinnedHint : L("Texts appear here after you enable Hang copied text"))
                     .font(.system(size: 12)).padding(9).background(.regularMaterial, in: Capsule())
-                    .position(x: width / 2, y: 95)
+                    .multilineTextAlignment(.center).frame(maxWidth: span.width - 24).position(x: span.width / 2, y: 95)
             }
-            ForEach(range.map { (index: $0, entry: entries[$0]) }, id: \.entry.id) { index, entry in
+            ForEach(slots.map { (x: $0.x, entry: entries[$0.index]) }, id: \.entry.id) { x, entry in
                 TextCard(entry: entry, line: line, texts: texts, renderState: renderState, quickNumber: quickNumbers[entry.id])
-                    .position(x: Layout.x(index: index, scrollOffset: texts.scrollOffset),
-                        y: Layout.ropeY(x: Layout.x(index: index, scrollOffset: texts.scrollOffset), width: width) - Layout.pinAbove + 65)
+                    .position(x: x, y: span.ropeY(x) - Layout.pinAbove + 65)
             }
         }
     }
@@ -59,6 +58,7 @@ private struct TextCard: View {
                 .padding(.horizontal, 10).padding(.top, 24).padding(.bottom, 10)
                 .background(.regularMaterial, in: RoundedRectangle(cornerRadius: Frame.radius))
                 .background(renderState.theme.wash(.texts), in: RoundedRectangle(cornerRadius: Frame.radius))
+                .overlay(RoundedRectangle(cornerRadius: Frame.radius).strokeBorder(Color.primary.opacity(renderState.stacked ? 0.28 : 0), lineWidth: 1))
                 .overlay(RoundedRectangle(cornerRadius: Frame.radius).strokeBorder(texts.selectedIDs.contains(entry.id) ? Color.accentColor : .clear, lineWidth: 3))
                 .overlay(alignment: .topLeading) {
                     Image(systemName: "xmark").font(.system(size: 8, weight: .bold))
@@ -68,6 +68,12 @@ private struct TextCard: View {
                 .overlay(alignment: .topTrailing) { FavoriteBadge(pinned: entry.pinned, visible: (hovering || texts.focusedID == entry.id) && !dragging) }
                 .overlay(TextGrabArea(entry: entry, line: line, texts: texts))
                 .overlay(alignment: .bottomLeading) { QuickSelectionBadge(number: quickNumber) }
+                .overlay(alignment: .bottomTrailing) {
+                    if entry.ready == true {
+                        Text(L("Ready")).font(.system(size: 9, weight: .semibold)).padding(.horizontal, 6).padding(.vertical, 2)
+                            .background(renderState.theme.accent(.texts).opacity(0.9), in: Capsule()).foregroundStyle(.white).padding(5).allowsHitTesting(false)
+                    }
+                }
                 .overlay(alignment: .bottom) {
                     if texts.copiedIDs.contains(entry.id) { CopyBadge(title: L("Text copied")) }
                 }
@@ -77,7 +83,7 @@ private struct TextCard: View {
                 .animation(.easeOut(duration: 0.2), value: texts.copiedIDs.contains(entry.id))
                 .onHover { hovering = $0 }
         }
-        .accessibilityElement(children: .ignore).accessibilityLabel(entry.title ?? String(entry.text.prefix(180)))
+        .accessibilityElement(children: .ignore).accessibilityLabel((entry.ready == true ? L("Ready text") + ", " : "") + (entry.title ?? String(entry.text.prefix(180))))
         .background(GeometryReader { g in Color.clear.preference(key: HitRectsKey.self, value: [entry.id: g.frame(in: .global)]) })
     }
 }
@@ -121,6 +127,7 @@ struct TextGrabArea: NSViewRepresentable {
             let menu = NSMenu()
             menu.addItem(ClosureMenuItem(L("Copy")) { texts.copyAction(id) })
             menu.addItem(ClosureMenuItem(line.menuPinIsUnpin(id, shelf: .texts) ? L("Unpin") : L("Pin favorite")) { line.pinFromMenu(id, shelf: .texts) })
+            menu.addItem(ClosureMenuItem(line.menuReadyIsRemove(id) ? L("Remove from ready texts") : L("Make a ready text")) { line.toggleReadyFromMenu(id) })
             menu.addItem(ClosureMenuItem(L("Name and pin…")) { line.requestNameAndPin(id, on: .texts) })
             menu.addItem(ClosureMenuItem(L("Preview")) { line.onTextPreviewRequested?(id) })
             menu.addItem(ClosureMenuItem(L("Move to Trash…")) {
