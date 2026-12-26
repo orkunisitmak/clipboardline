@@ -102,6 +102,18 @@ final class Line: ObservableObject {
         setScrollOffset(scrollOffset)
     }
     private func updateStackZones() { Layout.stackZones = stacksShelves ? presentation.shelves.count : 0 }
+    private var stackDepth = 0
+    /// Fewer cards fit after a narrower screen, bigger cards or another pile; the
+    /// focused card must not end up below the visible part of its pile.
+    private func keepFocusInStacks() {
+        let depth = stacksShelves ? Layout.stackDepth(width: viewportWidth) : 0
+        guard depth != stackDepth else { return }
+        stackDepth = depth
+        guard depth > 0 else { return }
+        for shelf in presentation.shelves {
+            if let id = focusedItemID(for: shelf), let index = selectableIDs(for: shelf).firstIndex(of: id) { revealInStack(index, on: shelf, keepingOthers: true) }
+        }
+    }
     private func showStackStart(_ shelf: Shelf) {
         switch shelf {
         case .images: if stackTop != StackTop() { stackTop = StackTop() }
@@ -114,7 +126,7 @@ final class Line: ObservableObject {
         case .images:
             guard stacksShelves else { return }
             let next = stackTop.revealing(index, in: displayItems, keepingOthers: keepingOthers, depth: Layout.stackDepth(width: viewportWidth))
-            if next != stackTop { stackTop = next }
+            if next != stackTop { stackTop = next; refreshThumbnails() }
         case .texts: texts.revealInStack(index, keepingOthers: keepingOthers, width: viewportWidth)
         case .links: links.revealInStack(index, keepingOthers: keepingOthers, width: viewportWidth)
         }
@@ -135,7 +147,8 @@ final class Line: ObservableObject {
     func scrollStack(horizontal: CGFloat, vertical: CGFloat, precise: Bool) {
         let delta = abs(horizontal) > abs(vertical) ? horizontal : vertical
         guard delta != 0, delta.isFinite else { return }
-        if stackScroll * delta < 0 { stackScroll = 0 }
+        // The total runs against the delta, so equal signs mean the direction turned.
+        if stackScroll * delta > 0 { stackScroll = 0 }
         stackScroll -= precise ? delta / 36 : (delta > 0 ? 1 : -1)
         let steps = Int(stackScroll)
         guard steps != 0 else { return }
@@ -190,6 +203,7 @@ final class Line: ObservableObject {
                 if activeShelf != .texts { texts.cancelSelection() }
                 if activeShelf != .links { links.cancelSelection() }
             }
+            keepFocusInStacks()
         }
         defaults.set(value.rawValue, forKey: "shelfPresentation")
         if requestFocus { onFocusRequested?() }
@@ -232,7 +246,7 @@ final class Line: ObservableObject {
         applyShelfSearchStates(shelfSearch.states)
     }
     func selectAllActive() { switch activeShelf { case .texts: texts.selectAll(); case .links: links.selectAll(); case .images: selectAll() } }
-    private func selectableIDs(for shelf: Shelf) -> [UUID] {
+    func selectableIDs(for shelf: Shelf) -> [UUID] {
         switch shelf {
         case .images: displayItems.filter { !$0.falling }.map(\.id)
         case .texts: texts.displayEntries.map(\.id)
@@ -923,6 +937,7 @@ final class Line: ObservableObject {
         guard offset.isFinite else { return }
         let clamped = max(0, min(maximumScrollOffset, offset))
         if scrollOffset != clamped { scrollOffset = clamped }
+        keepFocusInStacks()
         refreshThumbnails()
     }
 
@@ -1041,7 +1056,7 @@ final class Line: ObservableObject {
                 let record = try library.captureImage(url)
                 thumbnails.seed(thumb, url: url, pixels: Int(320 * size.scale)); arrivalIDs.insert(record.id)
                 if let index = items.firstIndex(where: { $0.id == record.id }) { items[index].thumb = thumb; items[index].flying = flying }
-                showStackStart(.images); setScrollOffset(0); if !quietly { play("Tink", volume: 0.35) }; return record.id
+                setScrollOffset(0); if !quietly { play("Tink", volume: 0.35) }; return record.id
             } catch { notice = L("Library could not be saved or opened"); return nil }
         }
         var item = Pegged(url: url, thumb: thumb, managedCopy: history.files.isAppCopy(url))
@@ -1050,7 +1065,7 @@ final class Line: ObservableObject {
         item.flying = flying
         items.insert(item, at: 0)
         history.add(url)
-        showStackStart(.images); setScrollOffset(0)
+        setScrollOffset(0)
         if !quietly { play("Tink", volume: 0.35) }
         return item.id
     }

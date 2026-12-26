@@ -63,7 +63,7 @@ import Combine
         } catch { notice = error.localizedDescription }
     }
     @discardableResult func add(_ url: URL) -> LibraryRecord? {
-        do { let value = try store?.captureLink(url); scrollOffset = 0; showStackStart(); return value }
+        do { let value = try store?.captureLink(url); scrollOffset = 0; return value }
         catch { notice = error.localizedDescription; return nil }
     }
     func setFavoritesOnly(_ value: Bool) { favoritesOnly = value; scrollOffset = 0; showStackStart(); cancelSelection() }

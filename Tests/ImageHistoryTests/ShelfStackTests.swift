@@ -38,11 +38,24 @@ import XCTest
         let ids = line.texts.displayEntries.map(\.id)
         line.texts.select(ids[2], width: 1440)
         XCTAssertEqual(line.quickSelectionIDs, Array(ids[2..<8]), "Numbers follow the visible cards of the pile")
-        _ = try store.captureText("A newer stacked note")
+        // The app adds copies through the shelf, not straight into the store.
+        XCTAssertTrue(line.texts.add("A newer stacked note"))
         XCTAssertEqual(line.texts.displayEntries[line.stackTopIndex(for: .texts)].id, ids[2])
         line.texts.moveSelection(1, width: 1440, extending: true)
         XCTAssertEqual(line.quickSelectionIDs.first, ids[2]); XCTAssertEqual(line.texts.selectedIDs, [ids[2], ids[3]])
         XCTAssertEqual(line.moveShelfPage(1), ids[8]); XCTAssertNil(line.moveShelfPage(1))
+
+        line.focusShelf(.links, requestFocus: false)
+        let link = line.links.displayEntries[1].id
+        line.links.select(link, width: 1440)
+        XCTAssertNotNil(line.links.add(try XCTUnwrap(URL(string: "https://example.com/stack/newer"))))
+        XCTAssertEqual(line.links.displayEntries[line.stackTopIndex(for: .links)].id, link)
+
+        line.focusShelf(.images, requestFocus: false)
+        let image = line.displayItems[1].id
+        XCTAssertTrue(line.select(image))
+        XCTAssertNotNil(line.hang(try fixture.image(name: "Newer stack.png"), quietly: true))
+        XCTAssertEqual(line.displayItems[line.stackTopIndex(for: .images)].id, image)
     }
 
     func testScrollTurnsOnePileAndSelectsItsTopCard() throws {
@@ -55,6 +68,46 @@ import XCTest
         XCTAssertTrue(line.selectedIDs.isEmpty); XCTAssertEqual(line.stackTopIndex(for: .images), 0)
         line.scrollStack(horizontal: 0, vertical: 10, precise: true)
         XCTAssertEqual(line.stackTopIndex(for: .links), 1, "A small swipe does not turn a card")
+        for _ in 0..<3 { line.scrollStack(horizontal: 0, vertical: 10, precise: true) }
+        XCTAssertEqual(line.stackTopIndex(for: .links), 0, "Small swipes in one direction add up")
+        for _ in 0..<3 { line.scrollStack(horizontal: 0, vertical: -10, precise: true) }
+        line.scrollStack(horizontal: 0, vertical: 10, precise: true)
+        line.scrollStack(horizontal: 0, vertical: -10, precise: true)
+        XCTAssertEqual(line.stackTopIndex(for: .links), 0, "Turning back starts the count again")
+    }
+
+    func testFocusedCardStaysVisibleWhenFewerCardsFit() throws {
+        let fixture = try SyntheticFixture(); defer { fixture.cleanup() }
+        let (line, _) = try makeLine(fixture)
+        line.setStacksShelves(true); defer { line.setStacksShelves(false) }
+        line.setPresentation(.texts, requestFocus: false); line.setViewportWidth(700)
+        line.revealed = true
+        line.texts.moveSelection(5, width: 700, extending: true)
+        let focused = try XCTUnwrap(line.texts.focusedID)
+        XCTAssertEqual(line.stackTopIndex(for: .texts), 0)
+        line.setPresentation(.all, requestFocus: false)
+        XCTAssertLessThan(Layout.stackDepth(width: 700), 6)
+        XCTAssertTrue(line.quickSelectionIDs.contains(focused)); XCTAssertEqual(line.texts.selectedIDs.count, 6)
+        line.setViewportWidth(560)
+        XCTAssertTrue(line.quickSelectionIDs.contains(focused))
+    }
+
+    func testPreviewMovesToTheCardOnTopWhenAnotherCardHasNoPreview() throws {
+        let fixture = try SyntheticFixture(); defer { fixture.cleanup() }
+        let (line, store) = try makeLine(fixture)
+        line.setStacksShelves(true); defer { line.setStacksShelves(false) }
+        line.revealed = true
+        // A recording hangs on the shelf but is not part of the image preview.
+        let movie = fixture.inbox.appendingPathComponent("stack-recording.mov")
+        try Data([0]).write(to: movie)
+        fixture.date += 1
+        _ = try store.captureImage(movie)
+        XCTAssertTrue(try XCTUnwrap(line.displayItems.first).isRecording)
+        let top = line.displayItems[2].id
+        XCTAssertTrue(line.select(top))
+        let session = ShelfPreviewSession(line: line, shelf: .links, id: try XCTUnwrap(line.links.displayEntries.first?.id))
+        XCTAssertTrue(session.moveShelf(-1))
+        XCTAssertEqual(session.currentID, top)
     }
 
     /// The overlapping native drag areas must resolve to the card drawn on top.

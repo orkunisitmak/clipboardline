@@ -11,7 +11,7 @@ const {execFileSync}=require('node:child_process');
 const os=require('node:os');
 const {exportCopies}=require('../lib/export-copies.cjs');
 
-function fixture({deferInitialState=false,initialVisible=true,queuedAnimationFrames=false,imageRaster={width:900,height:220},imageDocument=false,exporter=null,trackFocus=false,serializeOverlayMarkup=false,withDocumentElement=false}={}){
+function fixture({deferInitialState=false,initialVisible=true,queuedAnimationFrames=false,imageRaster={width:900,height:220},imageDocument=false,exporter=null,trackFocus=false,serializeOverlayMarkup=false,withDocumentElement=false,innerWidth}={}){
  const listeners=new Map(),nodes=new Map(),commands=[],imageLoads=[],animationFrames=[],paintCalls=[];let exportFailures=0,lastClick=null,testDocument;
  class Element{
   constructor(id=''){this.id=id;this._innerHTML='';this.textContent='';this.dataset={};this.style={};this.className='';this.value='';this.selectionStart=0;this.selectionEnd=0;this.isConnected=true;this.classList={add(){},remove(){},contains(){return false;}};}
@@ -61,7 +61,7 @@ function fixture({deferInitialState=false,initialVisible=true,queuedAnimationFra
   if(delayedReply?.action===action){const pending=delayedReply;delayedReply=null;await pending.promise;}
   return output;
  }};
- const context={window:{clipboardLine:api,addEventListener(name,listener){if(!listeners.has('window:'+name))listeners.set('window:'+name,[]);listeners.get('window:'+name).push(listener);}},document,HTMLElement:Element,HTMLTextAreaElement:TextArea,Image:FixtureImage,console,structuredClone,URL,Set,Date,JSON,Math,Number,String,requestAnimationFrame:fn=>queuedAnimationFrames?animationFrames.push(fn):fn(),setTimeout:fn=>{queueMicrotask(fn);return 1;},clearTimeout(){}};
+ const context={window:{innerWidth,clipboardLine:api,addEventListener(name,listener){if(!listeners.has('window:'+name))listeners.set('window:'+name,[]);listeners.get('window:'+name).push(listener);}},document,HTMLElement:Element,HTMLTextAreaElement:TextArea,Image:FixtureImage,console,structuredClone,URL,Set,Date,JSON,Math,Number,String,requestAnimationFrame:fn=>queuedAnimationFrames?animationFrames.push(fn):fn(),setTimeout:fn=>{queueMicrotask(fn);return 1;},clearTimeout(){}};
  vm.createContext(context);vm.runInContext(fs.readFileSync(path.join(__dirname,'../locales.js'),'utf8'),context,{filename:'locales.js'});vm.runInContext(fs.readFileSync(path.join(__dirname,'../renderer.js'),'utf8'),context,{filename:'renderer.js'});
  async function ready(){await new Promise(setImmediate);}
  async function key(code,{ctrl=false,alt=false,shift=false,key,target,composing=false,keyCode=0}={}){const event={code,key:key||(/^Key/.test(code)?code.slice(3).toLowerCase():code==='Space'?' ':code),ctrlKey:ctrl,metaKey:false,altKey:alt,shiftKey:shift,repeat:false,isComposing:composing,keyCode,target:target||new Element(),preventDefault(){this.prevented=true;}};for(const listener of listeners.get('keydown')||[])await listener(event);await ready();return event;}
@@ -1346,4 +1346,15 @@ test('stacked shelves share one rope with images, links and texts as piles',asyn
  await f.key('Digit4');assert.equal(pile()[0][1],id(5));
  f.api.emit({settings:{...f.state.settings,stackShelves:false}});await f.ready();
  assert.deepEqual([...f.main.matchAll(/data-shelf="([^"]+)"/g)].map(match=>match[1]),['image','text','link']);assert.equal(f.main.match(/class="line rope"/g).length,3);
+});
+
+test('a pile keeps the focused card visible when fewer cards fit',async()=>{
+ const f=fixture({innerWidth:1000});await f.ready();const source=f.state.items.find(value=>value.kind==='text'),others=f.state.items.filter(value=>value.kind!=='text');
+ const id=index=>'50000000-0000-4000-8000-'+String(index).padStart(12,'0'),texts=Array.from({length:9},(_,index)=>({...structuredClone(source),id:id(index),createdAt:10000-index,text:'Pile '+index}));
+ f.api.emit({items:[...others,...texts],settings:{...f.state.settings,visibleKinds:['text'],stackShelves:true,cardSize:'large'}});await f.ready();
+ await f.click('activate-shelf',{kind:'text'});for(let index=0;index<5;index++)await f.key('ArrowRight',{shift:true});
+ assert.equal(focusedCard(f),id(5));assert.equal(selectedCards(f).length,6);
+ f.api.emit({settings:{...f.state.settings,visibleKinds:['image','text','link']}});await f.ready();
+ assert.equal((f.main.match(/data-item-id="50000000/g)||[]).length,3);
+ assert.equal(focusedCard(f),id(5),'The focused card is still drawn');
 });

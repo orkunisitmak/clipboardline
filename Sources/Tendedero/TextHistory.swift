@@ -109,7 +109,7 @@ final class TextHistory: ObservableObject {
     private func safeFolder() -> Bool { folder.resolvingSymlinksInPath().path == folder.path }
     @discardableResult
     func add(_ text: String) -> Bool {
-        if let library { do { guard try library.captureText(text) != nil else { return false }; scrollOffset = 0; showStackStart(); return true } catch { notice = error.localizedDescription; return false } }
+        if let library { do { guard try library.captureText(text) != nil else { return false }; scrollOffset = 0; return true } catch { notice = error.localizedDescription; return false } }
         guard writable, !text.isEmpty, text.utf8.count <= TextClipboardWatcher.maximumDataBytes else { return false }
         let identity = TextIdentity.key(text)
         let matching = entries.filter { TextIdentity.key($0.text).utf8.elementsEqual(identity.utf8) }
@@ -137,7 +137,7 @@ final class TextHistory: ObservableObject {
                 return false
             }
         } catch { notice = L("Could not save text history"); return false }
-        entries = proposed; scrollOffset = 0; showStackStart(); sanitizeFocus()
+        entries = proposed; scrollOffset = 0; sanitizeFocus()
         return true
     }
     private func rewriteMaterializedText(_ previous: Entry, to text: String) throws -> (url: URL, data: Data)? {

@@ -76,7 +76,10 @@ final class ShelfPreviewSession {
         while order.indices.contains(next) {
             let destination = order[next], values = ids(for: destination)
             if !values.isEmpty {
-                let id = values[min(line.stacksShelves ? line.stackTopIndex(for: destination) : column, values.count - 1)]
+                // Some shelf cards have no preview, so a pile continues from the
+                // first one that has, at or below its top card.
+                let below = line.stacksShelves ? line.selectableIDs(for: destination).dropFirst(line.stackTopIndex(for: destination)).first(where: values.contains) ?? values.last : nil
+                let id = below ?? values[min(column, values.count - 1)]
                 // Rendering may fail (for example, a deleted image). Keep the
                 // original session and selection until the target is ready.
                 guard canPresent(destination, id) else { return false }

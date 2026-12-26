@@ -124,6 +124,9 @@ svg.rope path, svg.line path { fill: none; stroke: #a3a3a9; stroke-width: 1.1; v
 .stacked .cards { overflow: hidden; }
 .stacked .card { position: absolute; top: 46px; }
 .stacked .card.kind-text, .stacked .card.kind-link { border-color: #ffffff4a; }
+/* A narrow image leaves the sides of its card empty; those belong to the card behind. */
+.stacked .card.kind-image { pointer-events: none; }
+.stacked .card.kind-image > img { pointer-events: auto; -webkit-user-drag: none; }
 /* Cards behind must not show through the one on top. */
 .stacked .card.kind-text { background: #36312f; }
 .stacked .card.kind-link { background: #2b3530; }
