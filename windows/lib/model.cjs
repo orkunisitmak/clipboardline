@@ -9,10 +9,12 @@ const {textIdentity}=require('./text-identity.cjs');
 const {metadata:recordingMetadata,MAXIMUM_VIDEO_BYTES}=require('./media.cjs');
 const MANAGED_MEDIA=/^[a-f0-9]{64}\.(png|mp4|mov)$/;
 
-const KINDS = ['image', 'text', 'link'];
+const KINDS = ['image', 'text', 'link', 'file'];
+const DEFAULT_KINDS = KINDS.slice(0, 3); // Files join when their capture is turned on.
+const {filePaths}=require('./file-cards.cjs');
 const DEFAULTS = Object.freeze({
-  visibleKinds: KINDS, stackShelves: false, captureText: false, captureImages: false, captureLinks: true,fetchLinkMetadata:true,
-  retentionDays: {image: 30, text: 30, link: 30},
+  visibleKinds: DEFAULT_KINDS, stackShelves: false, captureText: false, captureFiles: false, qrLinks: true, captureImages: false, captureLinks: true,fetchLinkMetadata:true,
+  retentionDays: {image: 30, text: 30, link: 30, file: 30},
   shortcuts: {toggle: 'Control+Alt+T', search: 'Control+Alt+S', library:'', copyLatest:'', screenshot: 'Control+Alt+A'},
   localShortcuts: {},
   autoCheckUpdates: true, watchFolders: [], watchSystemScreenshots: true, openAfterScreenshot: true,
@@ -39,7 +41,7 @@ function settings(patch, previous = DEFAULTS) {
   if (!patch || typeof patch !== 'object' || Array.isArray(patch)) fail('Invalid settings');
   const out = clone(previous);
   for (const [key, value] of Object.entries(patch)) {
-    if (['captureText', 'captureImages', 'captureLinks', 'fetchLinkMetadata','autoCheckUpdates', 'watchSystemScreenshots', 'openAfterScreenshot','sounds','launchAtLogin','indexImages','stackShelves','libraryListMode','libraryInspectorVisible','librarySidebarVisible'].includes(key)) {
+    if (['captureText', 'captureFiles', 'qrLinks', 'captureImages', 'captureLinks', 'fetchLinkMetadata','autoCheckUpdates', 'watchSystemScreenshots', 'openAfterScreenshot','sounds','launchAtLogin','indexImages','stackShelves','libraryListMode','libraryInspectorVisible','librarySidebarVisible'].includes(key)) {
       if (typeof value !== 'boolean') fail('Invalid preference');
       out[key] = value;
     } else if (key === 'visibleKinds') {
@@ -182,6 +184,8 @@ class Store {
     ids([item.id]); if (!KINDS.includes(item.kind) || !Array.isArray(item.folderIds) || !Array.isArray(item.tags)) fail('Invalid library record');
     if (item.text != null) text(item.text, 1024 * 1024, true);
     if(item.note!=null)text(item.note,1024*1024,true);
+    if(item.kind==='file'&&(typeof item.path!=='string'||!path.isAbsolute(item.path)||item.path.length>32767||item.path.includes('\0')))fail('Invalid file location');
+    if(item.readyAt!=null&&(item.kind!=='text'||!Number.isFinite(item.readyAt)||item.readyAt<0))fail('Invalid ready text');
     if(item.createdAsNote!=null&&typeof item.createdAsNote!=='boolean')fail('Invalid note marker');
     if(item.retainedAt!=null&&(!Number.isFinite(item.retainedAt)||item.retainedAt<0))fail('Invalid saved timestamp');
     if(item.lastCopiedAt!=null&&(!Number.isFinite(item.lastCopiedAt)||item.lastCopiedAt<0))fail('Invalid copy timestamp');
@@ -345,7 +349,7 @@ class Store {
     }finally{this.releaseInFlightMedia(assets.inFlightMediaFiles);}
   }
   insert(kind, value, extra = {}) {
-    if (!KINDS.includes(kind)) fail('Invalid content kind');
+    if (!KINDS.includes(kind) || kind === 'file') fail('Invalid content kind');
     let textValue = '', url = '', imageFile = '';
     if (kind === 'image') imageFile = extra.fullSize ? this.putPNG(value) : this.putPNG(value, CAPTURED_IMAGE_BYTES, CAPTURED_IMAGE_PIXELS);
     else if (kind === 'link') { url = plainURL(value) || fail('Invalid URL'); }
@@ -380,7 +384,10 @@ class Store {
       imageFile, renderedFile: '', ocrText: '', annotations: [], crop: null, note:'', retainedAt:null, lastCopiedAt:null, createdAt: now, updatedAt: now, trashedAt: null, hiddenFromShelf: false};
     if(prior){item.lastCopiedAt=now;item.lastCapturedAt=now;}if(!(kind==='link'&&prior))item.createdAt=now;
     item.updatedAt = now; item.hiddenFromShelf = false;item.captureRevision=crypto.randomUUID();
-    if(kind==='text')item.text=textValue;
+    // A ready text keeps its own wording, whichever of the matching copies became the kept item.
+    const ready=kind==='text'?matching.filter(i=>i.readyAt!=null).sort((a,b)=>a.readyAt-b.readyAt)[0]:null;
+    if(kind==='text')item.text=ready?ready.text:textValue;
+    if(ready)item.readyAt=ready.readyAt;
     if (extra.title) item.title = text(extra.title, 500, true);
     if (extra.createdAsNote) item.createdAsNote = true; // part of the first write, so a stop before retain cannot leave an unmarked note
     if (matching.length > 1) {
@@ -399,6 +406,27 @@ class Store {
     if (trashed.size) this.undoStack = this.undoStack.map(batch => batch.filter(entry => !trashed.has(entry.id))).filter(batch => batch.length);
     this.data.items = [item, ...this.data.items.filter(i => i.id !== item.id)];
     this.expire(false); this.persist(); return item;
+  }
+  /** Copied files keep their place on disk: a card stores only the location. Copying a file again moves its card to the front. */
+  insertFiles(values) {
+    const files = filePaths(values);
+    if (!files.length) return [];
+    const same = process.platform === 'win32' ? value => value.toLowerCase() : value => value;
+    const known = new Map(this.data.items.filter(item => item.kind === 'file' && !item.trashedAt).map(item => [same(item.path), item]));
+    if (this.data.items.length + files.filter(file => !known.has(same(file))).length > 20000) fail('Library item limit reached');
+    const before = clone(this.data), live = this.liveItems(), now = this.clock();
+    // The first copied file ends up first on the shelf.
+    const top = Math.max(now, ...this.data.items.filter(item => item.kind === 'file').map(item => item.createdAt + 1));
+    try {
+      const inserted = files.map((file, index) => {
+        const prior = known.get(same(file)), item = prior || {id: crypto.randomUUID(), kind: 'file', path: file, text: '', url: '', title: '', name: '', pinned: false, folderIds: [], tags: [],
+          note: '', retainedAt: null, trashedAt: null};
+        return Object.assign(item, {path: file, createdAt: top + files.length - 1 - index, updatedAt: now, lastCopiedAt: now, lastCapturedAt: now, hiddenFromShelf: false, captureRevision: crypto.randomUUID()});
+      });
+      const moved = new Set(inserted);
+      this.data.items = [...inserted, ...this.data.items.filter(item => !moved.has(item))];
+      this.expire(false); this.persist(); this.invalidateTrashUndo(inserted.map(item => item.id)); return inserted;
+    } catch (error) { this.rollback(before, live); throw error; }
   }
   /** A new, retained note record, like macOS createNote. It never reuses a matching capture. */
   createNote({text: value = '', title = ''} = {}) {
@@ -501,7 +529,7 @@ class Store {
       // Copying the same text or link again while it was off the shelf made a new card; Undo must not hang it twice.
       // Decide for the whole batch first, like macOS, so two items of one take down never block each other.
       const twin = item => item.trashedAt && item.kind !== 'image' && !item.createdAsNote && this.data.items.some(other => other !== item && !other.trashedAt && !other.hiddenFromShelf && !other.createdAsNote && other.kind === item.kind &&
-        (item.kind === 'text' ? this.textIdentity(other) === this.textIdentity(item) : linkIdentity(other.url) === linkIdentity(item.url)));
+        (item.kind === 'file' ? other.path === item.path : item.kind === 'text' ? this.textIdentity(other) === this.textIdentity(item) : linkIdentity(other.url) === linkIdentity(item.url)));
       const entries = batch.map(before => ({before, item: this.data.items.find(i => i.id === before.id)})).filter(entry => entry.item && !(entry.before.trashedAt == null && twin(entry.item)));
       for (const {before, item} of entries) { item.trashedAt = before.trashedAt; item.trashRevision=before.trashedAt==null?null:crypto.randomUUID(); item.hiddenFromShelf = before.hiddenFromShelf; }
       this.persist(); return;
@@ -515,8 +543,24 @@ class Store {
       if (matching.length) this.modifyTransaction('delete', {}, matching);
       return {ids: matching.map(item => item.id)};
     }
-    const items = erasing || this.selected(payload.ids || (payload.id ? [payload.id] : []));
+    let items = erasing || this.selected(payload.ids || (payload.id ? [payload.id] : []));
     if (!items.length) fail('Select an item first');
+    if (action === 'ready') {
+      if (items.some(item => item.kind !== 'text' || item.trashedAt != null)) fail('Select a text item first');
+      const ready = typeof payload.value === 'boolean' ? payload.value : items.some(item => item.readyAt == null);
+      let next = Math.max(now, ...this.data.items.map(item => (item.readyAt ?? -1) + 1));
+      for (const item of items) {
+        if (!ready) { delete item.readyAt; continue; }
+        item.readyAt ??= next++; item.pinned = true; item.hiddenFromShelf = false; item.retainedAt ??= now;
+      }
+      for (const item of items) item.updatedAt = now;
+      this.persist(); this.invalidateTrashUndo(items.map(item => item.id)); return {ready};
+    }
+    if (action === 'remove') {
+      // Ready texts stay on the shelf; the rest of a mixed selection is still taken down.
+      items = items.filter(item => item.readyAt == null);
+      if (!items.length) fail('Ready texts stay on the shelf. Remove them from ready texts first.');
+    }
     if (action === 'remove') {
       this.undoStack.push(items.map(i => ({id: i.id, trashedAt: i.trashedAt, hiddenFromShelf: i.hiddenFromShelf})));
       if (this.undoStack.length > 32) this.undoStack.shift();
@@ -525,7 +569,7 @@ class Store {
     const knownTags=new Map();if(action==='tag')for(const other of this.data.items)for(const tag of other.tags){const key=foldedName(tag);if(!knownTags.has(key))knownTags.set(key,tag);}
     const targetPin = typeof payload.value === 'boolean' ? payload.value : items.some(i => !i.pinned);
     for (const item of items) {
-      if (action === 'pin') {item.pinned = targetPin;if(targetPin)item.retainedAt??=now;}
+      if (action === 'pin') {item.pinned = targetPin || item.readyAt != null;if(targetPin)item.retainedAt??=now;}
       else if(action==='retain')item.retainedAt??=now;
       else if(action==='note')item.note=sizedText(payload.note,true);
       else if(action==='details') {
@@ -587,4 +631,4 @@ class Store {
     };
   }
 }
-module.exports = {Store, KINDS, DEFAULTS, settings, saved, plainURL, text, ids, protectDirectory, protectionFailureDetail};
+module.exports = {Store, KINDS, DEFAULT_KINDS, linkIdentity, DEFAULTS, settings, saved, plainURL, text, ids, protectDirectory, protectionFailureDetail};

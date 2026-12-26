@@ -490,7 +490,22 @@ import Combine
     func open() {
         guard let id = focusedID, let record = try? store.item(id) else { return }
         if let url = record.linkURL { ExternalOpen.openWebURL(url) }
+        else if record.kind == .file, let url = record.fileURL {
+            if !FileManager.default.fileExists(atPath: url.path) { notice = L("The file was moved or deleted") }
+            else if !NSWorkspace.shared.open(url) { notice = L("File could not be read or safely saved") }
+        }
         else if let url = record.fileURL { ExternalOpen.openMediaFile(url) }
+    }
+    func reveal() {
+        guard let id = focusedID, let url = (try? store.item(id))?.fileURL else { return }
+        if FileManager.default.fileExists(atPath: url.path) { NSWorkspace.shared.activateFileViewerSelecting([url]) }
+        else { notice = L("The file was moved or deleted") }
+    }
+    func setReady(_ ids: [UUID], _ ready: Bool) { if flushEdits() { perform { try store.setReady(ids, ready) } } }
+    private func toggleReady() {
+        let ids = actionIDs
+        guard let records = try? store.records(ids), !records.isEmpty, records.allSatisfy({ $0.kind == .text && $0.deletedAt == nil }) else { return }
+        setReady(ids, records.contains { $0.readyAt == nil })
     }
     func newNote() { guard flushEdits() else { return }; perform { let note = try store.createNote(); query = LibraryQuery(scope: .saved, kind: .text); search = ""; pendingQuery?.cancel(); inspectorVisible = true; focusedID = note.id; selectedIDs = [note.id]; _ = inspect(note.id); pendingDetailsSelection = PendingDetailsSelection(id: note.id, query: query, mayBroaden: false); reload() } }
     func perform(_ action: () throws -> Void) { do { try action() } catch { notice = error.localizedDescription } }
@@ -567,6 +582,8 @@ import Combine
         case .images: setKind(.image); _ = focusContent()
         case .texts: setKind(.text); _ = focusContent()
         case .links: setKind(.link); _ = focusContent()
+        case .files: setKind(.file); _ = focusContent()
+        case .readyText: toggleReady()
         case .tag: if !selectionInTrash { onTagRequested?() }
         case .export: onExportRequested?()
         case .trash: trashSelection()

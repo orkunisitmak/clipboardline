@@ -1,11 +1,13 @@
 import AppKit
 import Combine
 
+/// A shelf of Library records: links, or files kept as locations.
 @MainActor final class LinkHistory: ObservableObject {
     static var isEnabled: Bool {
         get { UserDefaults.standard.object(forKey: "linkClipboardEnabled") as? Bool ?? true }
         set { UserDefaults.standard.set(newValue, forKey: "linkClipboardEnabled") }
     }
+    var shelf: Shelf { kind == .file ? .files : .links }
     @Published private(set) var entries = [LibraryRecord]() { didSet { invalidateDisplayProjection() } }
     @Published private(set) var favoritesOnly = false { didSet { if favoritesOnly != oldValue { invalidateDisplayProjection() } } }
     @Published private(set) var searchMatchingIDs: Set<UUID>? { didSet { invalidateDisplayProjection() } }
@@ -18,6 +20,8 @@ import Combine
     @Published var notice: String?
     let thumbnails = ThumbnailStore()
     let store: LibraryStore?
+    let kind: LibraryKind
+    let details = FileDetails()
     private var subscription: AnyCancellable?
     private var anchor: UUID?
     private var feedbackGeneration = 0
@@ -49,21 +53,26 @@ import Combine
         cachedSelectedEntries = result
         return result
     }
-    init(store: LibraryStore?, copy: ((String) -> Void)? = nil) {
-        self.store = store; copyOverride = copy
+    init(store: LibraryStore?, kind: LibraryKind = .link, copy: ((String) -> Void)? = nil) {
+        self.store = store; self.kind = kind; copyOverride = copy
         reload()
-        subscription = store?.$revision.dropFirst().sink { [weak self, weak store] _ in if store?.changedKinds.contains(.link) == true { self?.reload() } }
+        subscription = store?.$revision.dropFirst().sink { [weak self, weak store] _ in if store?.changedKinds.contains(kind) == true { self?.reload() } }
         thumbnails.onLoad = { [weak self] in self?.objectWillChange.send() }
+        details.onLoad = { [weak self] in self?.objectWillChange.send() }
     }
     private func reload() {
         guard let store else { return }
         do {
-            let values = try store.shelfItems(.link)
+            let values = try store.shelfItems(kind)
             if entries != values { entries = values; sanitize() }
         } catch { notice = error.localizedDescription }
     }
-    @discardableResult func add(_ url: URL) -> LibraryRecord? {
-        do { let value = try store?.captureLink(url); scrollOffset = 0; showStackStart(); return value }
+    func addFiles(_ urls: [URL]) {
+        do { if try store?.captureFiles(urls).isEmpty == false { scrollOffset = 0; showStackStart() } }
+        catch { notice = error.localizedDescription }
+    }
+    @discardableResult func add(_ url: URL, scanned: Bool = false) -> LibraryRecord? {
+        do { let value = try store?.captureLink(url, scanned: scanned); scrollOffset = 0; showStackStart(); return value }
         catch { notice = error.localizedDescription; return nil }
     }
     func setFavoritesOnly(_ value: Bool) { favoritesOnly = value; scrollOffset = 0; showStackStart(); cancelSelection() }
@@ -116,9 +125,14 @@ import Combine
     @discardableResult func copySelection() -> Bool { copyEntries(selectedEntries) }
     @discardableResult func copyEntries(_ values: [LibraryRecord], to board: NSPasteboard? = nil) -> Bool {
         guard !values.isEmpty else { return false }
-        let urls = values.compactMap(\.originalURL)
+        let urls = values.compactMap { kind == .file ? $0.path : $0.originalURL }
         guard urls.count == values.count else { return false }
         if let copyOverride, board == nil { copyOverride(urls.joined(separator: "\n\n")) }
+        else if kind == .file {
+            do {
+                guard ClipboardTransfer.write(try ClipboardTransfer.fileItems(values.compactMap(\.fileURL)), to: board ?? .general) else { notice = L("Could not copy selected items"); return false }
+            } catch { notice = error.localizedDescription; details.request(values.compactMap(\.fileURL)); return false }
+        }
         else if !ClipboardTransfer.write(ClipboardTransfer.linkItems(urls), to: board ?? .general) { notice = L("Could not copy selected items"); return false }
         perform { try store?.markCopied(values.map(\.id)) }
         copiedIDs = Set(values.map(\.id)); feedbackGeneration += 1; let generation = feedbackGeneration

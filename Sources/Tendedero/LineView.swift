@@ -3,10 +3,9 @@ import SwiftUI
 struct LineView: View {
     @ObservedObject var line: Line
     private let texts: TextHistory
-    private let links: LinkHistory
-    init(line: Line) { self.line = line; texts = line.texts; links = line.links }
-    private static let controlsIDs: [Shelf: UUID] = [.images: UUID(), .texts: UUID(), .links: UUID()]
-    private static let headerIDs: [Shelf: UUID] = [.images: UUID(), .texts: UUID(), .links: UUID()]
+    init(line: Line) { self.line = line; texts = line.texts }
+    private static let controlsIDs: [Shelf: UUID] = [.images: UUID(), .texts: UUID(), .links: UUID(), .files: UUID()]
+    private static let headerIDs: [Shelf: UUID] = [.images: UUID(), .texts: UUID(), .links: UUID(), .files: UUID()]
     static let searchSummaryID = UUID()
     static let searchPanelID = UUID()
     private static let noticeID = UUID()
@@ -74,7 +73,7 @@ struct LineView: View {
     private func shelfContent(_ shelf: Shelf, span: ShelfSpan) -> some View {
         ZStack(alignment: .topLeading) {
             if shelf == .texts { TextShelfView(line: line, texts: texts, span: span) }
-            else if shelf == .links { LinkShelfView(line: line, links: links, span: span) }
+            else if let records = line.records(on: shelf) { LinkShelfView(line: line, links: records, span: span) }
             else { images(span) }
             HStack(spacing: 7) {
                 Button { line.focusShelf(shelf) } label: {
@@ -120,10 +119,11 @@ private struct StackPosition: View {
     @ObservedObject var line: Line
     @ObservedObject private var texts: TextHistory
     @ObservedObject private var links: LinkHistory
+    @ObservedObject private var files: LinkHistory
     let shelf: Shelf
-    init(line: Line, shelf: Shelf) { self.line = line; self.shelf = shelf; texts = line.texts; links = line.links }
+    init(line: Line, shelf: Shelf) { self.line = line; self.shelf = shelf; texts = line.texts; links = line.links; files = line.files }
     var body: some View {
-        let count = shelf == .images ? line.displayItems.count : shelf == .texts ? texts.displayEntries.count : links.displayEntries.count
+        let count = shelf == .images ? line.displayItems.count : shelf == .texts ? texts.displayEntries.count : shelf == .files ? files.displayEntries.count : links.displayEntries.count
         Text(count == 0 ? "0" : "\(line.stackTopIndex(for: shelf) + 1) / \(count)").monospacedDigit().opacity(0.75)
     }
 }
@@ -135,7 +135,8 @@ private struct ShelfControls: View {
     @ObservedObject var line: Line
     @ObservedObject private var texts: TextHistory
     @ObservedObject private var links: LinkHistory
-    init(line: Line) { self.line = line; texts = line.texts; links = line.links }
+    @ObservedObject private var files: LinkHistory
+    init(line: Line) { self.line = line; texts = line.texts; links = line.links; files = line.files }
     var body: some View {
         HStack(spacing: 7) {
             if line.activeSelectionCount > 1 {
@@ -172,10 +173,11 @@ private struct ShelfNotice: View {
     @ObservedObject var line: Line
     @ObservedObject private var texts: TextHistory
     @ObservedObject private var links: LinkHistory
-    init(line: Line) { self.line = line; texts = line.texts; links = line.links }
+    @ObservedObject private var files: LinkHistory
+    init(line: Line) { self.line = line; texts = line.texts; links = line.links; files = line.files }
     var body: some View {
-        if let message = (line.activeShelf == .texts ? (texts.notice ?? line.notice) : line.activeShelf == .links ? (links.notice ?? line.notice) : line.notice) {
-            HStack { Text(message); Button(L("Dismiss")) { line.notice = nil; texts.notice = nil; links.notice = nil } }
+        if let message = (line.activeShelf == .texts ? (texts.notice ?? line.notice) : line.activeShelf == .links ? (links.notice ?? line.notice) : line.activeShelf == .files ? (files.notice ?? line.notice) : line.notice) {
+            HStack { Text(message); Button(L("Dismiss")) { line.notice = nil; texts.notice = nil; links.notice = nil; files.notice = nil } }
                 .font(.system(size: 11)).padding(7).background(.regularMaterial, in: Capsule())
         }
     }

@@ -49,7 +49,7 @@ final class Line: ObservableObject {
             if revealed != oldValue {
                 if revealed { selectFirstShelfItems(presentation.shelves) }
                 else {
-                    cancelSelection(); texts.cancelSelection(); links.cancelSelection()
+                    cancelSelection(); texts.cancelSelection(); links.cancelSelection(); files.cancelSelection()
                     endAllShelfSearches()
                 }
             }
@@ -77,6 +77,7 @@ final class Line: ObservableObject {
         setScrollOffset(scrollOffset)
         texts.scroll(0, width: viewportWidth)
         links.scroll(0, width: viewportWidth)
+        files.scroll(0, width: viewportWidth)
     }
     @Published private(set) var presentation: ShelfPresentation = .images
     @Published private(set) var activeShelf: Shelf = .images
@@ -86,7 +87,7 @@ final class Line: ObservableObject {
     private var stackScroll: CGFloat = 0
     /// Navigation order: rows from the top, or piles from the left.
     var shelfOrder: [Shelf] {
-        stacksShelves ? [.images, .links, .texts].filter(presentation.shelves.contains) : presentation.shelves
+        stacksShelves ? [.images, .files, .links, .texts].filter(presentation.shelves.contains) : presentation.shelves
     }
     var rowCount: Int { stacksShelves ? 1 : presentation.shelves.count }
     func setStacksShelves(_ value: Bool) {
@@ -107,6 +108,7 @@ final class Line: ObservableObject {
         case .images: if stackTop != StackTop() { stackTop = StackTop() }
         case .texts: texts.showStackStart()
         case .links: links.showStackStart()
+        case .files: files.showStackStart()
         }
     }
     private func revealInStack(_ index: Int, on shelf: Shelf, keepingOthers: Bool = false) {
@@ -117,6 +119,7 @@ final class Line: ObservableObject {
             if next != stackTop { stackTop = next }
         case .texts: texts.revealInStack(index, keepingOthers: keepingOthers, width: viewportWidth)
         case .links: links.revealInStack(index, keepingOthers: keepingOthers, width: viewportWidth)
+        case .files: files.revealInStack(index, keepingOthers: keepingOthers, width: viewportWidth)
         }
     }
     func stackTopIndex(for shelf: Shelf) -> Int {
@@ -124,6 +127,7 @@ final class Line: ObservableObject {
         case .images: stackTop.index(in: displayItems)
         case .texts: texts.stackTop.index(in: texts.displayEntries)
         case .links: links.stackTop.index(in: links.displayEntries)
+        case .files: files.stackTop.index(in: files.displayEntries)
         }
     }
     /// The pile under a horizontal position on the shared rope.
@@ -149,7 +153,7 @@ final class Line: ObservableObject {
         selectItem(ids[target], on: activeShelf)
     }
     private func cancelSelection(on shelf: Shelf) {
-        switch shelf { case .images: cancelSelection(); case .texts: texts.cancelSelection(); case .links: links.cancelSelection() }
+        switch shelf { case .images: cancelSelection(); case .texts: texts.cancelSelection(); case .links: links.cancelSelection(); case .files: files.cancelSelection() }
     }
     @Published private(set) var searchEditingShelf: Shelf?
     @Published private(set) var searchFocusRequests: [Shelf: Int] = [:]
@@ -164,9 +168,9 @@ final class Line: ObservableObject {
         set { setPresentation(newValue ? .texts : .images, requestFocus: false) }
     }
     var panelHeight: CGFloat { Layout.panelHeight * CGFloat(rowCount) }
-    var activeSelectionCount: Int { switch activeShelf { case .texts: texts.selectedEntries.count; case .links: links.selectedEntries.count; case .images: selectedItems.count } }
-    var activeFavoritesOnly: Bool { switch activeShelf { case .texts: texts.favoritesOnly; case .links: links.favoritesOnly; case .images: favoritesOnly } }
-    var activeIDs: Set<UUID> { switch activeShelf { case .texts: texts.selectedIDs; case .links: links.selectedIDs; case .images: selectedIDs } }
+    var activeSelectionCount: Int { switch activeShelf { case .texts: texts.selectedEntries.count; case .links: links.selectedEntries.count; case .files: files.selectedEntries.count; case .images: selectedItems.count } }
+    var activeFavoritesOnly: Bool { switch activeShelf { case .texts: texts.favoritesOnly; case .links: links.favoritesOnly; case .files: files.favoritesOnly; case .images: favoritesOnly } }
+    var activeIDs: Set<UUID> { switch activeShelf { case .texts: texts.selectedIDs; case .links: links.selectedIDs; case .files: files.selectedIDs; case .images: selectedIDs } }
     func setPresentation(_ value: ShelfPresentation, requestFocus: Bool = true) {
         let editing = searchEditingShelf
         let previousShelves = Set(presentation.shelves)
@@ -189,6 +193,7 @@ final class Line: ObservableObject {
                 if activeShelf != .images { cancelSelection() }
                 if activeShelf != .texts { texts.cancelSelection() }
                 if activeShelf != .links { links.cancelSelection() }
+                if activeShelf != .files { files.cancelSelection() }
             }
         }
         defaults.set(value.rawValue, forKey: "shelfPresentation")
@@ -201,7 +206,7 @@ final class Line: ObservableObject {
         if requestFocus { onFocusRequested?() }
     }
     func switchShelf() {
-        let choices: [Shelf] = presentation.shelves.count > 1 ? shelfOrder : library == nil ? [.images, .texts] : Shelf.allCases
+        let choices: [Shelf] = presentation.shelves.count > 1 ? shelfOrder : library == nil ? [.images, .texts] : usesFiles ? Shelf.allCases : ShelfPresentation.all.shelves
         let index = choices.firstIndex(of: activeShelf) ?? 0, next = choices[(index + 1) % choices.count]
         // Piles sit side by side, so Tab arrives at the card on top like Up and Down do.
         let ids = stacksShelves ? selectableIDs(for: next) : []
@@ -209,7 +214,9 @@ final class Line: ObservableObject {
         focusShelf(next)
         if !ids.isEmpty { selectItem(ids[min(stackTopIndex(for: next), ids.count - 1)], on: next) }
     }
-    func toggleBothShelves() { setPresentation(presentation.shelves.count > 1 ? activeShelf.presentation : library == nil ? .both : .all) }
+    /// The Files shelf joins the shelf shortcuts once it is in use.
+    private var usesFiles: Bool { FileClipboardWatcher.isEnabled || !files.entries.isEmpty || presentation.shelves.contains(.files) }
+    func toggleBothShelves() { setPresentation(presentation.shelves.count > 1 ? activeShelf.presentation : library == nil ? .both : usesFiles ? .allFiles : .all) }
     func setShelfVisible(_ shelf: Shelf, visible: Bool) {
         var values = Set(presentation.shelves); if visible { values.insert(shelf) } else { values.remove(shelf) }
         if let value = ShelfPresentation.containing(values) { setPresentation(value, requestFocus: false) }
@@ -231,22 +238,24 @@ final class Line: ObservableObject {
         for kind in kinds { shelfSearch.refreshAfterUndo(kind) }
         applyShelfSearchStates(shelfSearch.states)
     }
-    func selectAllActive() { switch activeShelf { case .texts: texts.selectAll(); case .links: links.selectAll(); case .images: selectAll() } }
+    func selectAllActive() { switch activeShelf { case .texts: texts.selectAll(); case .links: links.selectAll(); case .files: files.selectAll(); case .images: selectAll() } }
     private func selectableIDs(for shelf: Shelf) -> [UUID] {
         switch shelf {
         case .images: displayItems.filter { !$0.falling }.map(\.id)
         case .texts: texts.displayEntries.map(\.id)
         case .links: links.displayEntries.map(\.id)
+        case .files: files.displayEntries.map(\.id)
         }
     }
     private func focusedItemID(for shelf: Shelf) -> UUID? {
-        switch shelf { case .images: focusedID; case .texts: texts.focusedID; case .links: links.focusedID }
+        switch shelf { case .images: focusedID; case .texts: texts.focusedID; case .links: links.focusedID; case .files: files.focusedID }
     }
-    private func selectItem(_ id: UUID, on shelf: Shelf) {
+    func selectItem(_ id: UUID, on shelf: Shelf) {
         switch shelf {
         case .images: select(id)
         case .texts: texts.select(id, width: viewportWidth)
         case .links: links.select(id, width: viewportWidth)
+        case .files: files.select(id, width: viewportWidth)
         }
     }
     private func resetShelfStart(_ shelf: Shelf) {
@@ -255,6 +264,7 @@ final class Line: ObservableObject {
         case .images: cancelSelection(); setScrollOffset(0)
         case .texts: texts.cancelSelection(); texts.scroll(texts.scrollOffset, width: viewportWidth)
         case .links: links.cancelSelection(); links.scroll(links.scrollOffset, width: viewportWidth)
+        case .files: files.cancelSelection(); files.scroll(files.scrollOffset, width: viewportWidth)
         }
     }
     /// A fresh reveal starts the rows at the beginning with one selection:
@@ -262,7 +272,7 @@ final class Line: ObservableObject {
     /// Do not request keyboard focus: automatic capture peeks share this path.
     func selectFirstShelfItems(_ shelves: [Shelf]) {
         guard revealed else { return }
-        cancelSelection(); texts.cancelSelection(); links.cancelSelection()
+        cancelSelection(); texts.cancelSelection(); links.cancelSelection(); files.cancelSelection()
         let visible = shelfOrder.filter(shelves.contains)
         for shelf in visible { resetShelfStart(shelf) }
         let preferred = visible.contains(.images) ? [.images] + visible.filter { $0 != .images } : visible
@@ -279,6 +289,7 @@ final class Line: ObservableObject {
         case .images: displayItems.first(where: { !$0.falling })?.id
         case .texts: texts.displayEntries.first?.id
         case .links: links.displayEntries.first?.id
+        case .files: files.displayEntries.first?.id
         }
     }
     /// The naming queue owns its own immutable IDs. Only move the visual focus;
@@ -288,6 +299,7 @@ final class Line: ObservableObject {
         case .images: select(id, preservingSelection: true)
         case .texts: texts.select(id, preservingSelection: true, width: viewportWidth)
         case .links: links.select(id, preservingSelection: true, width: viewportWidth)
+        case .files: files.select(id, preservingSelection: true, width: viewportWidth)
         }
     }
     func moveToShelfBoundary(last: Bool) {
@@ -337,6 +349,9 @@ final class Line: ObservableObject {
         case .links:
             let values = links.displayEntries
             return QuickSelectionData(count: values.count, offset: links.scrollOffset) { values[$0].id }
+        case .files:
+            let values = files.displayEntries
+            return QuickSelectionData(count: values.count, offset: files.scrollOffset) { values[$0].id }
         }
     }
     private func quickPageStart(_ data: QuickSelectionData) -> Int? {
@@ -386,6 +401,7 @@ final class Line: ObservableObject {
                 case .images: setScrollOffset(offset)
                 case .texts: texts.scroll(texts.scrollOffset - offset, width: viewportWidth)
                 case .links: links.scroll(links.scrollOffset - offset, width: viewportWidth)
+                case .files: files.scroll(files.scrollOffset - offset, width: viewportWidth)
                 }
                 selectItem(target, on: activeShelf)
                 let actual = quickSelectionData()
@@ -452,6 +468,7 @@ final class Line: ObservableObject {
         case .images: ids = selectedItems.map(\.id)
         case .texts: ids = texts.displayEntries.filter { texts.selectedIDs.contains($0.id) }.map(\.id)
         case .links: ids = links.displayEntries.filter { links.selectedIDs.contains($0.id) }.map(\.id)
+        case .files: ids = files.displayEntries.filter { files.selectedIDs.contains($0.id) }.map(\.id)
         }
         removeFromShelf(ids, on: shelf)
     }
@@ -475,6 +492,7 @@ final class Line: ObservableObject {
                 }
             case .texts: for id in ids { texts.removeFromShelf(id) }
             case .links: for id in ids { links.removeFromShelf(id) }
+            case .files: for id in ids { files.removeFromShelf(id) }
             }
         }
         let remaining = Set(selectableIDs(for: shelf))
@@ -483,11 +501,11 @@ final class Line: ObservableObject {
         // nearest surviving item on the left. Only the current filtered row
         // contributes candidates, even after a batch removal.
         let candidates = Array(ordered.dropFirst(anchor + 1)) + ordered.prefix(anchor + 1).reversed()
-        switch shelf { case .images: cancelSelection(); case .texts: texts.cancelSelection(); case .links: links.cancelSelection() }
+        switch shelf { case .images: cancelSelection(); case .texts: texts.cancelSelection(); case .links: links.cancelSelection(); case .files: files.cancelSelection() }
         if let next = candidates.first(where: remaining.contains) { selectItem(next, on: shelf) }
     }
     func setActiveFavorites(_ value: Bool) {
-        switch activeShelf { case .texts: texts.setFavoritesOnly(value); case .links: links.setFavoritesOnly(value); case .images: setFavoritesOnly(value) }
+        switch activeShelf { case .texts: texts.setFavoritesOnly(value); case .links: links.setFavoritesOnly(value); case .files: files.setFavoritesOnly(value); case .images: setFavoritesOnly(value) }
         shelfSearch?.setFavoritesOnly(value, for: activeShelf.libraryKind)
     }
 
@@ -501,7 +519,7 @@ final class Line: ObservableObject {
         presentation.shelves.compactMap { shelfSearch?.error(for: $0.libraryKind) }.first
     }
     private func searchResultCount(for shelf: Shelf) -> Int {
-        switch shelf { case .images: displayItems.count; case .texts: texts.displayEntries.count; case .links: links.displayEntries.count }
+        switch shelf { case .images: displayItems.count; case .texts: texts.displayEntries.count; case .links: links.displayEntries.count; case .files: files.displayEntries.count }
     }
     /// Search and ordinary browsing share vertical row navigation. A native
     /// search editor keeps its arrows; empty and hidden rows are skipped.
@@ -521,7 +539,7 @@ final class Line: ObservableObject {
             if !results.isEmpty {
                 // A pile has no columns: arrive at the card on top of it.
                 let target = results[min(stacksShelves ? stackTopIndex(for: shelf) : column, results.count - 1)]
-                cancelSelection(); texts.cancelSelection(); links.cancelSelection()
+                cancelSelection(); texts.cancelSelection(); links.cancelSelection(); files.cancelSelection()
                 focusShelf(shelf, requestFocus: false)
                 selectItem(target, on: shelf)
                 return true
@@ -556,6 +574,7 @@ final class Line: ObservableObject {
         case .images: cancelSelection(); setScrollOffset(0)
         case .texts: texts.cancelSelection(); texts.scrollOffset = 0
         case .links: links.cancelSelection(); links.scroll(links.scrollOffset, width: viewportWidth)
+        case .files: files.cancelSelection(); files.scroll(files.scrollOffset, width: viewportWidth)
         }
     }
     private func synchronizeShelfSearchScope() {
@@ -592,7 +611,7 @@ final class Line: ObservableObject {
         applyShelfSearchStates([:])
     }
     private func favoritesOnly(for shelf: Shelf) -> Bool {
-        switch shelf { case .images: favoritesOnly; case .texts: texts.favoritesOnly; case .links: links.favoritesOnly }
+        switch shelf { case .images: favoritesOnly; case .texts: texts.favoritesOnly; case .links: links.favoritesOnly; case .files: files.favoritesOnly }
     }
     private func applyShelfSearchStates(_ states: [LibraryKind: ShelfSearchState]) {
         objectWillChange.send()
@@ -603,6 +622,7 @@ final class Line: ObservableObject {
         }
         texts.setSearchMatchingIDs(states[.text]?.matchingIDs, width: viewportWidth)
         links.setSearchMatchingIDs(states[.link]?.matchingIDs, width: viewportWidth)
+        files.setSearchMatchingIDs(states[.file]?.matchingIDs, width: viewportWidth)
         if pendingSearchSelection, !shelfSearchIsSearching {
             pendingSearchSelection = false
             let choices = [activeShelf] + shelfOrder.filter { $0 != activeShelf }
@@ -612,6 +632,7 @@ final class Line: ObservableObject {
                 case .images: if focusedID == nil { moveSelection(1) }
                 case .texts: if texts.focusedID == nil { texts.moveSelection(1, width: viewportWidth) }
                 case .links: if links.focusedID == nil { links.moveSelection(1, width: viewportWidth) }
+                case .files: if files.focusedID == nil { files.moveSelection(1, width: viewportWidth) }
                 }
             }
         }
@@ -622,6 +643,7 @@ final class Line: ObservableObject {
         switch shelf {
         case .texts: selected = texts.selectedIDs
         case .links: selected = links.selectedIDs
+        case .files: selected = files.selectedIDs
         case .images: selected = selectedIDs
         }
         return selected.count > 1 && selected.contains(id) ? selected : [id]
@@ -633,6 +655,7 @@ final class Line: ObservableObject {
         switch shelf {
         case .texts: pinned = Set(texts.entries.filter(\.pinned).map(\.id))
         case .links: pinned = Set(links.entries.filter(\.favorite).map(\.id))
+        case .files: pinned = Set(files.entries.filter(\.favorite).map(\.id))
         case .images: pinned = Set(items.filter(\.pinned).map(\.id))
         }
         return menuPinTargets(id, shelf: shelf).allSatisfy(pinned.contains)
@@ -644,6 +667,7 @@ final class Line: ObservableObject {
         switch shelf {
         case .texts: texts.togglePin(id)
         case .links: links.togglePin(id)
+        case .files: files.togglePin(id)
         case .images: pinFromUI(id)
         }
     }
@@ -657,6 +681,7 @@ final class Line: ObservableObject {
         switch activeShelf {
         case .texts: apply(texts.selectedIDs.isEmpty ? Set(texts.focusedID.map { [$0] } ?? []) : texts.selectedIDs, pinned: { id in texts.entries.first { $0.id == id }?.pinned ?? false }, toggle: { texts.togglePin($0) })
         case .links: apply(links.selectedIDs.isEmpty ? Set(links.focusedID.map { [$0] } ?? []) : links.selectedIDs, pinned: { id in links.entries.first { $0.id == id }?.favorite ?? false }, toggle: { links.togglePin($0) })
+        case .files: apply(files.selectedIDs.isEmpty ? Set(files.focusedID.map { [$0] } ?? []) : files.selectedIDs, pinned: { id in files.entries.first { $0.id == id }?.favorite ?? false }, toggle: { files.togglePin($0) })
         case .images: apply(selectedIDs.isEmpty ? Set(focusedID.map { [$0] } ?? []) : selectedIDs, pinned: { id in items.first { $0.id == id }?.pinned ?? false }, toggle: { pinFromUI($0) })
         }
     }
@@ -665,10 +690,34 @@ final class Line: ObservableObject {
         case .images: focusedID ?? selectedItems.first?.id
         case .texts: texts.focusedID ?? texts.selectedEntries.first?.id
         case .links: links.focusedID ?? links.selectedEntries.first?.id
+        case .files: files.focusedID ?? files.selectedEntries.first?.id
         }
     }
     let texts: TextHistory
     let links: LinkHistory
+    let files: LinkHistory
+    /// The shelves that hang Library records, and share their selection and actions.
+    func records(on shelf: Shelf) -> LinkHistory? { shelf == .links ? links : shelf == .files ? files : nil }
+    func openFile(_ url: URL) {
+        guard FileManager.default.fileExists(atPath: url.path) else { reportMissingFile(url); return }
+        if !NSWorkspace.shared.open(url) { files.notice = L("File could not be read or safely saved") }
+    }
+    func revealFile(_ url: URL) {
+        guard FileManager.default.fileExists(atPath: url.path) else { reportMissingFile(url); return }
+        NSWorkspace.shared.activateFileViewerSelecting([url])
+    }
+    private func reportMissingFile(_ url: URL) { files.notice = L("The file was moved or deleted"); files.details.request([url]) }
+    /// R on a group makes every text ready; only a fully ready group goes back to ordinary pins.
+    func toggleReadyTexts(_ ids: [UUID]) {
+        let chosen = Set(ids), values = texts.entries.filter { chosen.contains($0.id) }
+        guard !values.isEmpty else { return }
+        texts.setReady(values.map(\.id), values.contains { $0.ready != true })
+    }
+    func toggleReadyFromMenu(_ id: UUID) { toggleReadyTexts(Array(menuPinTargets(id, shelf: .texts))) }
+    func menuReadyIsRemove(_ id: UUID) -> Bool {
+        let targets = menuPinTargets(id, shelf: .texts)
+        return texts.entries.filter { targets.contains($0.id) }.allSatisfy { $0.ready == true }
+    }
     let library: LibraryStore?
     let shelfSearch: ShelfSearchModel?
     let keyboardBindings: KeyboardBindings
@@ -783,7 +832,7 @@ final class Line: ObservableObject {
     }
     @discardableResult func copySelection() -> Bool {
         guard onFlushPreview() else { return false }
-        switch activeShelf { case .texts: return texts.copySelection(); case .links: return links.copySelection(); case .images: return copyItems(selectedItems) }
+        switch activeShelf { case .texts: return texts.copySelection(); case .links: return links.copySelection(); case .files: return files.copySelection(); case .images: return copyItems(selectedItems) }
     }
     func copyAction(_ id: UUID) { copyItems(actionItems(for: id)) }
     func dragItems(_ id: UUID) -> [ShelfDragItem] {
@@ -903,6 +952,7 @@ final class Line: ObservableObject {
         case .images: count = displayItems.count
         case .texts: count = texts.displayEntries.count
         case .links: count = links.displayEntries.count
+        case .files: count = files.displayEntries.count
         }
         return Layout.maximumOffset(count: count, width: viewportWidth) > 0
     }
@@ -911,6 +961,7 @@ final class Line: ObservableObject {
         viewportWidth = width.isFinite ? max(1, width) : 1
         texts.scroll(0, width: viewportWidth)
         links.scroll(0, width: viewportWidth)
+        files.scroll(0, width: viewportWidth)
         setScrollOffset(scrollOffset)
     }
     func fitShelves(in height: CGFloat) {
@@ -939,7 +990,7 @@ final class Line: ObservableObject {
     func setRetentionDays(_ days: Int, for kind: LibraryKind) {
         guard ImageHistory.dayChoices.contains(days) else { return }
         if kind == .image {
-            for other in [LibraryKind.text, .link] where defaults.object(forKey: HistoryRetention.key(other)) == nil {
+            for other in [LibraryKind.text, .link, .file] where defaults.object(forKey: HistoryRetention.key(other)) == nil {
                 defaults.set(retentionDays(for: other), forKey: HistoryRetention.key(other))
             }
             setRetentionDays(days); return
@@ -1015,6 +1066,7 @@ final class Line: ObservableObject {
         copyImageOverride = copyImage
         texts = TextHistory(defaults: defaults, folder: inbox.appendingPathComponent("Texts"), now: now, moveToTrash: moveToTrash, copyText: copyText, library: library, pruneOnLoad: pruneOnLoad)
         links = LinkHistory(store: library, copy: copyText)
+        files = LinkHistory(store: library, kind: .file, copy: copyText)
         history = ImageHistory(defaults: defaults, inbox: inbox, now: now, moveToTrash: moveToTrash, pruneOnLoad: pruneOnLoad, library: library)
         items = history.entries.map { Pegged(id: $0.id, url: $0.url, thumb: nil, pinned: $0.pinned, managedCopy: history.files.isAppCopy($0.url), originalPath: $0.originalPath, title: $0.title) }
         thumbnails.onLoad = { [weak self] in self?.refreshThumbnails(force: true) }
@@ -1027,6 +1079,7 @@ final class Line: ObservableObject {
         $favoritesOnly.dropFirst().sink { [weak shelfSearch] in shelfSearch?.setFavoritesOnly($0, for: .image) }.store(in: &shelfSearchFilterSubscriptions)
         texts.$favoritesOnly.dropFirst().sink { [weak shelfSearch] in shelfSearch?.setFavoritesOnly($0, for: .text) }.store(in: &shelfSearchFilterSubscriptions)
         links.$favoritesOnly.dropFirst().sink { [weak shelfSearch] in shelfSearch?.setFavoritesOnly($0, for: .link) }.store(in: &shelfSearchFilterSubscriptions)
+        files.$favoritesOnly.dropFirst().sink { [weak shelfSearch] in shelfSearch?.setFavoritesOnly($0, for: .file) }.store(in: &shelfSearchFilterSubscriptions)
         if breeze { scheduleGust() }
     }
 

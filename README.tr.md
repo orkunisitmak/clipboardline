@@ -2,7 +2,7 @@
 
 **Kopyaladıkların için düzenli bir yer.**
 
-Görseller, metinler ve linkler elinin altında. Son kopyalarını üç askıda tut, önemli olanları yerel kütüphaneye kaydet ve tümünde klavyeyle hızla gezin.
+Görseller, metinler, linkler ve dosyalar elinin altında. Son kopyalarını kendi askılarında tut, önemli olanları yerel kütüphaneye kaydet ve tümünde klavyeyle hızla gezin.
 
 [English README](README.md) · [Mac için indir](https://github.com/orkunisitmak/clipboardline/releases/latest) · [Windows x64 için indir](https://github.com/orkunisitmak/clipboardline/releases/latest) · [Kaynak kodu incele](https://github.com/orkunisitmak/clipboardline) · [Ekran görüntüleri ve demolar](https://orkunisitmak.github.io/clipboardline/tr/#demo)
 
@@ -13,7 +13,7 @@ Görseller, metinler ve linkler elinin altında. Son kopyalarını üç askıda 
 ## İlk beş dakikan
 
 1. **Kur ve aç.** Son Mac sürümünü indir, uygulamayı Applications klasörüne taşı ve aç. ClipBoardLine menü çubuğunda yaşar. Windows’ta x64 kurulum dosyasını çalıştır; ClipBoardLine sistem tepsisinde yaşar.
-2. **Ne toplamak istediğini seç.** Ayarlar → Kaynaklar’dan görsel veya metin yakalamayı aç. İkisi de Mac’te ve Windows’ta kapalı gelir; açana kadar yalnızca linkler toplanır. Tek URL yakalama varsayılan açık gelir ve kapatılabilir. Ekran görüntüsü yönetimini ayrıca seç.
+2. **Ne toplamak istediğini seç.** Ayarlar → Kaynaklar’dan görsel, metin veya dosya yakalamayı aç. Üçü de Mac’te ve Windows’ta kapalı gelir; açana kadar yalnızca linkler toplanır. Tek URL yakalama varsayılan açık gelir ve kapatılabilir. Ekran görüntüsü yönetimini ayrıca seç.
 3. **Akışını bozmadan gezin.** ⌃⌥T’ye bas, oklarla gezin, Space ile önizle. Enter kopyalar ve askıları kapatır; odak önceki uygulamaya döner.
 4. **İşe yarayanları sakla.** P ile sabitle, ⇧P ile klasör seç veya ⌥P ile anlamlı bir ad ver. Etiketlenen ya da klasöre eklenen kayıtlar normal geçmiş süresi sonunda kalır.
 5. **Kendine göre ayarla.** Her içerik türünün geçmiş süresini, kısayolları, renkleri ve otomatik güncelleme kontrolünü Ayarlar’dan düzenle.
@@ -23,7 +23,10 @@ Görseller, metinler ve linkler elinin altında. Son kopyalarını üç askıda 
 | Özellik | Ne yapar? |
 | --- | --- |
 | **Üç bağımsız askı** | Görselleri, Metinleri ve Linkleri ayrı yatay satırlarda görüntüle. Her askıyı açıp kapat, etkin askıyı değiştir, sabitlenenleri filtrele ve eski kopyalara kaydır. Açılışta yalnız ilk görsel seçilir; Görseller kapalı veya boşsa sonraki görünür dolu askının ilk öğesi seçilir. |
-| **Tek ipte desteler** | **Ayarlar → Genel → Askıları tek ipte destele** ile tek ipe geç: görseller solda, linkler ortada, metinler sağda; her tür, en yeni kart üstte olacak şekilde kendi destesinde durur. ←/→ destede gezer, ↑/↓ veya Tab desteler arasında geçer. |
+| **Tek ipte desteler** | **Ayarlar → Genel → Askıları tek ipte destele** ile tek ipe geç: görseller solda, ardından dosyalar, linkler ve metinler; her tür, en yeni kart üstte olacak şekilde kendi destesinde durur. ←/→ destede gezer, ↑/↓ veya Tab desteler arasında geçer. |
+| **Dosyalar askısı** | **Ayarlar → Kaynaklar → Kopyalanan dosyaları as** açıkken Finder’da veya Dosya Gezgini’nde kopyaladığın dosyalar resmi, adı ve boyutuyla kendi askısında durur. Kartı kopyalamak veya sürüklemek dosyanın kendisini verir. ClipBoardLine yalnızca konumu saklar: dosyayı kopyalamaz, taşımaz, silmez; taşınmış veya silinmiş dosyanın kartı soluklaşır. |
+| **Hazır metinler** | Sürekli kullandığın bir metinde R’ye bas. Metin sabitlenir ve metin askısında en başta durur; yeni kopyalar, S ve geçmiş süresi onu oradan indirmez. Yeniden R’ye basınca serbest kalır. |
+| **QR kodlardan linkler** | Yeni ekran görüntüsündeki veya kopyalanan görseldeki QR kodun web adresi Linkler askısına eklenir. Kodlar cihazında okunur, sen önizleme isteyene kadar siteye bağlanılmaz. Ayarlar → Kaynaklar’dan kapatılabilir. |
 | **Ekran görüntüsü ve pano yakalama** | Ekran görüntülerini anında yakala, en fazla üç ek görsel klasörünü izle ve istersen kopyalanan görsel ya da metinleri topla. Pano görseli ve metni ayrı ayrı etkinleştirilir. Metin ve link kopyaları askıyı açmadan sessizce eklenir. |
 | **Yerel kütüphane** | Izgara ve sütunlu liste görünümleri, klasör/etiket kenar çubuğu ve değişiklikleri otomatik kaydeden ayrıntılar paneli içeren, boyutlandırılabilir normal pencere. Not oluştur; başlıkları ve içeriği düzenle; görsel, metin ve linkleri birlikte düzenle. Tam ekran isteğe bağlıdır. |
 | **Sabitle, adlandır, klasörle ve etiketle** | Sabitleme ve favorileme aynı işlemdir. Sabitlenen, klasöre eklenen veya etiketlenen öğeler normal geçmiş süresinden sonra da korunur. Sanal alt klasörler ve birden çok etiket kullan; seçili öğeleri sırayla adlandırıp sabitle. |
@@ -91,10 +94,11 @@ Bu tablo macOS varsayılanlarını gösterir. Aşağıdaki [Windows kısayol tab
 | --- | --- | --- |
 | `⇧S` | Görünür askılarda ara | Açık görsel OCR, metin ve link askılarında tek sorgu. Enter veya ↑/↓ arama yazımından sonuçlara geçer; kopyalamak için yeniden Enter. |
 | `⌘K` | Eylemler’i aç | Askılar, kütüphane, önizlemeler ve Ayarlar. ↑/↓ seçer; Enter çalıştırır; Esc kapatır. |
-| `⇧I / ⇧T / ⇧L` | Görseller / Metinler / Linkler askısını aç/kapat | Askılar odaktayken. Son satırı kapatmak askıları kapatır. |
+| `R` | Hazır metin yap / serbest bırak | Askıda veya kütüphanede seçili metinler. |
+| `⇧I / ⇧T / ⇧L / ⇧F` | Görseller / Metinler / Linkler / Dosyalar askısını aç/kapat | Askılar odaktayken. Son satırı kapatmak askıları kapatır. |
 | `⇧⌘B` | Tüm askılar / etkin askı arasında geç | Askılar odaktayken. |
 | `⌘F` | Kütüphane aramasını odakla | Kütüphanede; yerel metin düzenleme korunur. |
-| `⌘0 / ⌘1 / ⌘2 / ⌘3` | Tümü / görsel / metin / link filtresi | Yalnızca kütüphanede. |
+| `⌘0 / ⌘1 / ⌘2 / ⌘3 / ⌘4` | Tümü / görsel / metin / link / dosya filtresi | Yalnızca kütüphanede. |
 
 ### Önizleme ve görsel düzenleme
 
@@ -103,7 +107,7 @@ Bu tablo macOS varsayılanlarını gösterir. Aşağıdaki [Windows kısayol tab
 | `Space` | Önizlemeyi aç/kapat | Odaklı içerik; yazı yazarken Space normal boşluk ekler. |
 | `Esc` | Önizleme, arama veya askıyı kapat | Düzenleme modları önce kendi işlemini bitirir/iptal eder. |
 | `E` | Metin önizlemesini düzenle | Düzenlerken Enter satır ekler; ⌘Enter veya Esc kaydeder ve bitirir. |
-| `⌘O` | Linki tarayıcıda aç | Kütüphanedeki seçili link veya link önizlemesi; ⌘Enter yapıştırma içindir. |
+| `⌘O` | Linki tarayıcıda veya dosyayı aç | Kütüphanedeki seçili link veya dosya ya da önizlemesi; ⌘Enter yapıştırma içindir. |
 | `⇧⌘C` | Görselde tanınan yazıyı kopyala | Görsel seçimi veya görsel önizlemesi; yerel OCR. |
 | `M` | İşaretlemeyi aç / bitir | Askıdaki odaklı fotoğraf veya görsel önizlemesi. H işaretleyiciyi seçer; sürükleyerek çiz. |
 | `C` | Kırpmayı aç | Görsel önizlemesi veya işaretleme. Alanı çiz/taşı/boyutlandır; Enter uygular; Esc iptal eder. |
@@ -155,7 +159,7 @@ Bunlar macOS tablosundan ayrı Windows varsayılanlarıdır. Command yerine Cont
 | `Ctrl+Click / Shift+Click` | Tekil / aralık seçimi | Kopyalamadan seçmek için değiştirici tuşları veya Öğe seç modunu kullan. Askıda normal tıklama kopyalar ve askıları açık tutar; kütüphanede tıklama seçer, çift tıklama önizler. |
 | `Shift+S` | Görünür askılarda ara | Açık görsel OCR, metin ve link satırlarında tek sözcük araması. Kapalı askılar dahil edilmez. |
 | `Ctrl+F` | Kütüphane aramasını odakla | Yalnız kütüphanede gezinirken. Yerel düzenleme alanları kendi kısayollarını korur. |
-| `Ctrl+0 / Ctrl+1 / Ctrl+2 / Ctrl+3` | Tümü / görsel / metin / link | Yalnız kütüphane tür filtreleri. |
+| `Ctrl+0 / Ctrl+1 / Ctrl+2 / Ctrl+3 / Ctrl+4` | Tümü / görsel / metin / link / dosya | Yalnız kütüphane tür filtreleri. |
 | `Ctrl+K` | Eylemler’i aç | Askılar, kütüphane, önizlemeler ve Ayarlar; değiştirici tuşlu kısayol metin önizlemesini düzenlerken de çalışır. Yazarak ara; ↑/↓ seç; Enter çalıştır; Esc kapat. |
 | `Enter / ↑ / ↓ / Esc (arama)` | Aramadan sonuçlara geç / aramayı kapat | Enter veya oklar sonuçları odaklar; kopyalamak için yeniden Enter. Esc sorguyu temizler ve askı aramasını kapatır. |
 
@@ -180,7 +184,8 @@ Bunlar macOS tablosundan ayrı Windows varsayılanlarıdır. Command yerine Cont
 
 | Varsayılan | İşlem | Nerede / ayrıntı |
 | --- | --- | --- |
-| `Shift+I / Shift+T / Shift+L` | Görseller / Metinler / Linkler askısını aç/kapat | Askılar odaktayken. Son satırı kapatmak askıları gizler. |
+| `R` | Hazır metin yap / serbest bırak | Askıda veya kütüphanede seçili metinler. |
+| `Shift+I / Shift+T / Shift+L / Shift+F` | Görseller / Metinler / Linkler / Dosyalar askısını aç/kapat | Askılar odaktayken. Son satırı kapatmak askıları gizler. |
 | `Ctrl+Shift+B` | Tüm askılar / etkin askı | Yalnız askılarda; kütüphane tür filtreleri ayrıdır. |
 
 ### Windows · Önizleme, metin ve görsel düzenleme
@@ -189,7 +194,7 @@ Bunlar macOS tablosundan ayrı Windows varsayılanlarıdır. Command yerine Cont
 | --- | --- | --- |
 | `Space` | Önizlemeyi aç / kapat | Gezinirken. Metin alanında boşluk yazar; görsel düzenlerken gezinmek için basılı tutulur. |
 | `Esc` | Geçerli katmanı kapat | Düzenleme dışında: önizlemeyi, sonra aramayı kapatır, sonra uygulamayı gizler. Pencereler ve düzenleyiciler aşağıdaki kuralları kullanır. |
-| `Ctrl+O` | Seçili linki tarayıcıda aç | Kütüphanede seçili link veya link önizlemesi; Ctrl+Enter yapıştırma içindir. |
+| `Ctrl+O` | Seçili linki tarayıcıda veya dosyayı aç | Kütüphanede seçili link veya dosya ya da önizlemesi; Ctrl+Enter yapıştırma içindir. |
 | `Ctrl+Shift+C` | Görselde tanınan yazıyı kopyala | Seçili görsel veya görsel önizlemesi; yerel İngilizce/Türkçe OCR. Gezinme açık kalır. |
 | `E` | Metni düzenle | Metin önizlemesinde. Enter satır ekler; Ctrl+Enter veya Esc kaydedip bitirir. |
 | `M` | Görsel işaretlemeyi aç / bitir | Askıdaki odaklı fotoğrafta doğrudan açar; fotoğraf önizlemesinde işaretlemeyi açar/bitirir. Kayıt önizlemesinde kırpmayı açar. Yerel kayıt kabul testi bekleniyor. |

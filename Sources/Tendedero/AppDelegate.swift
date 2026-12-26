@@ -108,6 +108,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         if let clipboardSource { return TextClipboardWatcher(source: clipboardSource, onText: callback, onLink: link, capturesText: { TextClipboardWatcher.isEnabled }, capturesLinks: { LinkHistory.isEnabled }) }
         return TextClipboardWatcher(onText: callback, onLink: link, capturesText: { TextClipboardWatcher.isEnabled }, capturesLinks: { LinkHistory.isEnabled })
     }()
+    private lazy var fileWatcher = FileClipboardWatcher(source: clipboardSource) { [weak self] in self?.line.files.addFiles($0) }
     private var shortcutRecorder: ShortcutRecorder?
     private var shortcutRestoreWarning: String?
     private(set) var settingsController: SettingsWindowController?
@@ -128,7 +129,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         onPreview: { [weak self] in self?.showPreview($0) },
         onClose: { [weak self] in self?.setRevealed(false) },
         onTextCopy: { [weak self] _ in self?.line.texts.copySelection() },
-        onTextPreview: { [weak self] in self?.showTextPreview($0) }, onLinkPreview: { [weak self] in self?.showLinkPreview($0) },
+        onTextPreview: { [weak self] in self?.showTextPreview($0) }, onLinkPreview: { [weak self] in self?.showLinkPreview($0) }, onFilePreview: { [weak self] in self?.showShelfPreview(.files, id: $0) },
         onCopyAndClose: { [weak self] in self?.copyAndDismissShelf() })
     private var cancellables = Set<AnyCancellable>()
     private var mouseTimer: Timer?
@@ -202,7 +203,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             if self.line.showingTexts {
                 let delta = abs(x) > abs(y) ? x : y
                 self.line.texts.scroll(delta * (precise ? 1 : 24), width: self.line.viewportWidth)
-            } else if self.line.activeShelf == .links { self.line.links.scroll((abs(x) > abs(y) ? x : y) * (precise ? 1 : 24), width: self.line.viewportWidth) }
+            } else if let records = self.line.records(on: self.line.activeShelf) { records.scroll((abs(x) > abs(y) ? x : y) * (precise ? 1 : 24), width: self.line.viewportWidth) }
             else { self.line.scroll(horizontal: x, vertical: y, precise: precise) }
         }
         panel.onKey = { [weak self] event in
@@ -242,7 +243,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         line.onImageTrashRequested = { [weak self] in self?.trashImages($0) }
         line.onTextPreviewRequested = { [weak self] in self?.showTextPreview($0) }
         line.onTextTrashRequested = { [weak self] in self?.trashText($0) }
-        line.onLinkPreviewRequested = { [weak self] in self?.showLinkPreview($0) }
+        line.onLinkPreviewRequested = { [weak self] id in self?.showShelfPreview(self?.line.files.entries.contains { $0.id == id } == true ? .files : .links, id: id) }
         line.onLinkItemsVisible = { [weak self] in self?.metadataService?.request($0) }
         let historyTimer = Timer(timeInterval: 3600, repeats: true) { [weak self] _ in
             MainActor.assumeIsolated { self?.line.prune() }
@@ -260,6 +261,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
         if ClipboardWatcher.isEnabled { clipboardWatcher.start() }
         refreshTextSources()
+        if FileClipboardWatcher.isEnabled { fileWatcher.start() }
 
         registerShortcut()
 
@@ -282,10 +284,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             .sink { [weak self] _ in self?.itemsChanged() }
             .store(in: &cancellables)
         line.texts.$entries.receive(on: RunLoop.main).sink { [weak self] _ in self?.itemsChanged() }.store(in: &cancellables)
-        line.links.$entries.receive(on: RunLoop.main).sink { [weak self] _ in
-            self?.itemsChanged()
-            if let session = self?.previewSession, session.shelf == .links { self?.updatePreview(session) }
-        }.store(in: &cancellables)
+        for records in [line.links, line.files] {
+            records.$entries.receive(on: RunLoop.main).sink { [weak self, shelf = records.shelf] _ in
+                self?.itemsChanged()
+                if let session = self?.previewSession, session.shelf == shelf { self?.updatePreview(session) }
+            }.store(in: &cancellables)
+        }
         line.$presentation.map { _ in }.merge(with: line.$stacksShelves.map { _ in }).receive(on: RunLoop.main).sink { [weak self] in
             guard let self else { return }
             self.panel.contentHeight = self.line.panelHeight
@@ -509,6 +513,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         (line.presentation.shelves.contains(.images) ? line.liveCount : 0)
         + (line.presentation.shelves.contains(.texts) ? line.texts.displayEntries.count : 0)
         + (line.presentation.shelves.contains(.links) ? line.links.displayEntries.count : 0)
+        + (line.presentation.shelves.contains(.files) ? line.files.displayEntries.count : 0)
     }
 
     // MARK: The capture flying to the line
@@ -516,6 +521,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     /// A new screenshot lifts off from where it was taken and flies to its
     /// place on the line. Without a known capture area it simply drops in.
     func hangCapture(_ url: URL) {
+        addQRLinks(from: url)
         guard line.presentation.shelves.contains(.images) else {
             line.hang(url)
             return
@@ -524,6 +530,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             withPasteTargetForFocusHandoff { presentCapture(url) }
         } else {
             presentCapture(url)
+        }
+    }
+
+    /// Reads the image off the main thread; its links join the Links shelf silently.
+    func addQRLinks(from url: URL) {
+        guard QRLinks.isEnabled, LinkHistory.isEnabled, line.library != nil, !isRecordingFile(url) else { return }
+        Task { [weak self] in
+            let links = await Task.detached(priority: .utility) { QRLinks.read(url) }.value
+            // Added last to first, so the first code ends up first on the shelf.
+            for link in links.reversed() { self?.line.links.add(link, scanned: true) }
         }
     }
 
@@ -1072,6 +1088,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 self?.updateStatusIcon()
             }
             model.setLinks = { [weak self] on in LinkHistory.isEnabled = on; self?.refreshTextSources(); self?.updateStatusIcon() }
+            model.setFiles = { [weak self] on in
+                guard let self else { return }
+                FileClipboardWatcher.isEnabled = on
+                if on { self.fileWatcher.start(); self.line.setShelfVisible(.files, visible: true) } else { self.fileWatcher.stop() }
+                self.updateStatusIcon()
+            }
             model.setMetadata = { [weak self] on in LinkMetadataService.isEnabled = on; if !on { self?.metadataService?.stop() } else { self?.metadataService?.request(self?.line.links.entries.map(\.id) ?? []) } }
             model.setLibraryShortcut = { [weak self] in self?.registerLibraryShortcut($0) }
             model.recordLibraryShortcut = { [weak self] in self?.recordLibraryShortcut() }
@@ -1213,7 +1235,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var currentPreviewWindow: ActionPreviewPanel? {
         previewWindow
     }
-    private func showShelfPreview(_ shelf: Shelf, id: UUID) {
+    func showShelfPreview(_ shelf: Shelf, id: UUID) {
         guard flushPreviewEdits(), libraryController?.flush() ?? true else { return }
         capturePasteTarget()
         libraryController?.dismissPreviews()
@@ -1241,8 +1263,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             value.onSave = { session.saveText($0) }
             value.onKey = { [weak self] in self?.handlePreviewKey($0, session: session) ?? false }
             value.onClose = { [weak self] in self?.previewDidClose(session) }
-        case .links:
-            guard let record = line.links.entries.first(where: { $0.id == id }) else { return false }
+        case .links, .files:
+            guard let record = line.records(on: shelf)?.entries.first(where: { $0.id == id }) else { return false }
             let value = LinkPreview(record: record, keyboardBindings: line.keyboardBindings, window: window)
             image = nil; text = nil; link = value; controls = value.controls
             value.onKey = { [weak self] in self?.handlePreviewKey($0, session: session) ?? false }
@@ -1299,7 +1321,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     @discardableResult private func copyPreview(_ session: ShelfPreviewSession) -> Bool {
         guard emptyPreview == nil, session.hasCurrentItem || actionablePreviewID == session.currentID, flushPreviewEdits(),
               session.copy() else { return false }
-        if session.shelf == .links, line.links.copiedIDs.contains(session.currentID) { linkPreview?.flashCopied() }
+        if let records = line.records(on: session.shelf), records.copiedIDs.contains(session.currentID) { linkPreview?.flashCopied() }
         if session.shelf == .texts, line.texts.copiedIDs.contains(session.currentID) { textPreview?.flashCopied() }
         else if session.shelf == .images, line.copiedID == session.currentID {
             let copiedID = session.currentID
@@ -1357,7 +1379,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private func updatePreview(_ session: ShelfPreviewSession) {
         guard session.hasCurrentItem else { showEmptyPreview(session); return }
         let needsRenderer: Bool
-        switch session.shelf { case .images: needsRenderer = preview == nil; case .texts: needsRenderer = textPreview == nil; case .links: needsRenderer = linkPreview == nil }
+        switch session.shelf { case .images: needsRenderer = preview == nil; case .texts: needsRenderer = textPreview == nil; case .links, .files: needsRenderer = linkPreview == nil }
         if needsRenderer {
             if installPreviewContent(session.shelf, id: session.currentID, session: session, window: previewWindow) { showCurrentPreview() }
             else { showEmptyPreview(session, unavailable: true) }
@@ -1370,7 +1392,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 textPreview?.replaceText(text)
             }
             textPreview?.controls.update(position: session.position, pinned: session.pinned)
-        } else if session.shelf == .links {
+        } else if line.records(on: session.shelf) != nil {
             guard let record = session.linkRecord else { closePreview(); return }
             linkPreview?.replace(record); linkPreview?.controls.update(position: session.position, pinned: session.pinned)
         } else {
@@ -1398,7 +1420,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         return record.id
     }
     private func handlePreviewKey(_ event: NSEvent, session: ShelfPreviewSession) -> Bool {
-        let context: KeyboardContext = session.shelf == .texts ? .textPreview : session.shelf == .links ? .linkPreview : .imagePreview
+        let context: KeyboardContext = session.shelf == .texts ? .textPreview : line.records(on: session.shelf) != nil ? .linkPreview : .imagePreview
         guard let action = line.keyboardBindings.action(for: event, in: context) else { return false }
         switch action {
         case .paste: if let id = actionablePreviewID { pasteItems([id]) }
@@ -1665,7 +1687,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         case .libraryPreview: focusedID = libraryController?.previewCurrentID
         case .library: focusedID = libraryController?.model.focusedID
         case .shelfPreview: focusedID = actionablePreviewID
-        case .line: focusedID = line.activeShelf == .images ? line.focusedID : line.activeShelf == .texts ? line.texts.focusedID : line.links.focusedID
+        case .line: focusedID = line.activeShelf == .images ? line.focusedID : line.activeShelf == .texts ? line.texts.focusedID : line.records(on: line.activeShelf)?.focusedID
         case .application: focusedID = nil
         }
         let snapshot = ActionBarSnapshot(origin: origin, ids: ids, parent: parent, focusedID: focusedID,
@@ -1699,6 +1721,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         value.hasFile = record?.fileURL.map { FileManager.default.fileExists(atPath: $0.path) } ?? false
         value.isRecording = record?.fileURL.map(isRecordingFile) ?? false
         value.isDeleted = !records.isEmpty && records.allSatisfy { $0.deletedAt != nil }
+        value.isTextSelection = !records.isEmpty && records.allSatisfy { $0.kind == .text }
+        value.allReady = value.isTextSelection && records.allSatisfy { $0.readyAt != nil }
         value.allPinned = !records.isEmpty && records.allSatisfy(\.favorite)
         value.hasLatestImage = line.newestID != nil
         value.globalToggleHint = Shortcut.current?.display ?? ""; value.copyLatestHint = line.copyLatestShortcut?.title ?? ""
@@ -1713,7 +1737,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         case .library, .libraryPreview: value.hasItems = libraryController?.model.ids.isEmpty == false
         case .shelfPreview: value.hasItems = previewSession?.ids.isEmpty == false
         case .line:
-            value.hasItems = line.activeShelf == .images ? !line.displayItems.isEmpty : line.activeShelf == .texts ? !line.texts.displayEntries.isEmpty : !line.links.displayEntries.isEmpty
+            value.hasItems = line.activeShelf == .images ? !line.displayItems.isEmpty : line.activeShelf == .texts ? !line.texts.displayEntries.isEmpty : line.records(on: line.activeShelf)?.displayEntries.isEmpty == false
         case .application: break
         }
         let image = snapshot.origin == .libraryPreview ? libraryController?.previewImage : snapshot.origin == .shelfPreview ? preview : nil
@@ -1775,7 +1799,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         guard let id = snapshot.previewID else { return }
         if snapshot.inLibrary { libraryController?.model.onPreview?(id); return }
         guard let record = try? line.library?.item(id) else { return }
-        switch record.kind { case .image: showPreview(id); case .text: showTextPreview(id); case .link: showLinkPreview(id) }
+        switch record.kind { case .image: showPreview(id); case .text: showTextPreview(id); case .link: showLinkPreview(id); case .file: showShelfPreview(.files, id: id) }
     }
 
     private func performActionBarKeyboard(_ action: KeyboardAction, snapshot: ActionBarSnapshot) {
@@ -1794,6 +1818,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         case .pin:
             do { try line.library?.toggleFavorite(snapshot.ids); if let session = previewSession { updatePreview(session) } }
             catch { reportActionStatus(error.localizedDescription) }
+        case .readyText:
+            guard let store = line.library, let records = try? store.records(snapshot.ids) else { return }
+            do { try store.setReady(snapshot.ids, records.contains { $0.readyAt == nil }) } catch { reportActionStatus(error.localizedDescription) }
         case .pinToFolder:
             if snapshot.inLibrary { libraryController?.model.onPinToFolderRequested?(snapshot.ids) } else { showPinFolderPicker(snapshot.ids) }
         case .nameAndPin:
@@ -1806,7 +1833,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             else if snapshot.origin == .shelfPreview, let session = previewSession { _ = session.toggleFavorites(); updatePreview(session) }
             else { line.setActiveFavorites(!line.activeFavoritesOnly) }
         case .open:
-            if let id = snapshot.singleID, let record = try? line.library?.item(id), let url = record.linkURL { ExternalOpen.openWebURL(url) }
+            if let id = snapshot.singleID, let record = try? line.library?.item(id) {
+                if let url = record.linkURL { ExternalOpen.openWebURL(url) }
+                else if record.kind == .file, let url = record.fileURL { line.openFile(url) }
+            }
         case .editText, .finishEditing, .cropImage, .markup, .markupSelect, .markupPen, .markupMarker, .markupRectangle, .markupEllipse, .markupArrow, .markupLine, .markupText:
             if snapshot.inLibrary { _ = libraryController?.performPreviewAction(action, id: snapshot.singleID) }
             else {
@@ -1815,7 +1845,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 else if action == .finishEditing { _ = textPreview?.finishEditing() }
                 else { _ = preview?.perform(action) }
             }
-        case .allTypes, .images, .texts, .links:
+        case .allTypes, .images, .texts, .links, .files:
             _ = actionBarLibrary(from: snapshot)?.model.perform(action)
         case .focusNextPane, .focusPreviousPane, .undoTrash, .newNote, .newFolder:
             _ = actionBarLibrary(from: snapshot)?.model.perform(action)
@@ -1833,7 +1863,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             else if snapshot.origin == .shelfPreview { closePreview() }
             else if snapshot.origin == .line { setRevealed(false) }
             else { snapshot.parent?.performClose(nil) }
-        case .toggleImages, .toggleTexts, .toggleLinks, .toggleShelves, .switchShelf:
+        case .toggleImages, .toggleTexts, .toggleLinks, .toggleFiles, .toggleShelves, .switchShelf:
             if snapshot.origin == .shelfPreview { closePreview() }
             if snapshot.origin == .libraryPreview { libraryController?.dismissPreviews() }
             if !isRevealed { reveal() }
@@ -1930,7 +1960,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         case .refreshLink: metadataService?.request(snapshot.ids, force: true)
         case .openFile, .quickLook, .revealFile:
             guard let id = snapshot.singleID, let record = try? line.library?.item(id), let url = record.fileURL else { return }
-            if action == .openFile { ExternalOpen.openMediaFile(url) }
+            if record.kind == .file, action != .quickLook { action == .openFile ? line.openFile(url) : line.revealFile(url) }
+            else if action == .openFile { ExternalOpen.openMediaFile(url) }
             else if action == .quickLook { QuickLook.shared.show([url], at: 0) }
             else { NSWorkspace.shared.activateFileViewerSelecting([url]) }
         case .saveToDesktop: if let id = snapshot.singleID { line.saveToDesktop(id) }
@@ -2043,7 +2074,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         guard flushPreviewEdits(), libraryController?.flush() ?? true else { return }
         let sources: [(url: URL, name: String)]
         do {
-            if line.activeShelf == .links, let store = line.library { sources = try LibraryTransfer.exportSources(line.links.selectedEntries, store: store) }
+            if let records = line.records(on: line.activeShelf), let store = line.library { sources = try LibraryTransfer.exportSources(records.selectedEntries, store: store) }
             else if line.showingTexts { sources = try line.texts.exportSources(line.texts.selectedEntries) }
             else { sources = line.selectedItems.map {
                 (url: $0.url, name: $0.exportName)
@@ -2063,11 +2094,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     private func trashSelection() {
         guard flushPreviewEdits(), libraryController?.flush() ?? true else { return }
-        if line.activeShelf == .links {
-            let snapshot = line.links.selectedEntries.map(\.id); guard !snapshot.isEmpty else { return }
+        if let records = line.records(on: line.activeShelf) {
+            let snapshot = records.selectedEntries.map(\.id); guard !snapshot.isEmpty else { return }
             let alert = NSAlert(); alert.messageText = String(format: L("Move %d items to recoverable Trash?"), snapshot.count)
             alert.addButton(withTitle: L("Move to Trash")); alert.addButton(withTitle: L("Cancel"))
-            if alert.runModal() == .alertFirstButtonReturn { line.links.trash(snapshot) }; focusLine(); return
+            if alert.runModal() == .alertFirstButtonReturn { records.trash(snapshot) }; focusLine(); return
         }
         if line.showingTexts {
             let snapshot = line.texts.selectedEntries; guard !snapshot.isEmpty else { return }

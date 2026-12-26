@@ -16,7 +16,7 @@ import XCTest
         return result
     }
     private func shelf(_ kind: String) throws -> Shelf {
-        switch kind { case "image": return .images; case "text": return .texts; case "link": return .links
+        switch kind { case "image": return .images; case "text": return .texts; case "link": return .links; case "file": return .files
         default: throw CocoaError(.coderReadCorrupt) }
     }
     private func key(_ code: UInt16, characters: String = "", flags: NSEvent.ModifierFlags = []) throws -> NSEvent {
@@ -35,8 +35,8 @@ import XCTest
     }
     private func snapshot(_ line: Line, aliases: [UUID: String]) -> [String: Any] {
         let focused: UUID?
-        switch line.activeShelf { case .images: focused = line.focusedID; case .texts: focused = line.texts.focusedID; case .links: focused = line.links.focusedID }
-        let selected = line.selectedIDs.union(line.texts.selectedIDs).union(line.links.selectedIDs)
+        switch line.activeShelf { case .images: focused = line.focusedID; case .texts: focused = line.texts.focusedID; case .links: focused = line.links.focusedID; case .files: focused = line.files.focusedID }
+        let selected = line.selectedIDs.union(line.texts.selectedIDs).union(line.links.selectedIDs).union(line.files.selectedIDs)
         return ["activeKind": line.activeShelf.libraryKind.rawValue,
                 "focused": focused.map { aliases[$0] ?? "unexpected-id" } as Any? ?? NSNull(),
                 "selected": selected.map { aliases[$0] ?? "unexpected-id" }.sorted(),
@@ -63,7 +63,9 @@ import XCTest
                 switch kind {
                 case "image": record = try store.captureImage(fixture.image(name: "Contract-\(alias).png"))
                 case "text": record = try XCTUnwrap(store.captureText(try required(value["text"], String.self)))
+                    if value["ready"] as? Bool == true { try store.setReady([record.id], true) }
                 case "link": record = try store.captureLink(try XCTUnwrap(URL(string: "https://example.com/contract/\(alias)")))
+                case "file": record = try XCTUnwrap(store.captureFiles([fixture.inbox.deletingLastPathComponent().appendingPathComponent("Contract-\(alias).pdf")]).first)
                 default: throw CocoaError(.coderReadCorrupt)
                 }
                 aliases[record.id] = alias; fixture.date += 1
@@ -75,12 +77,12 @@ import XCTest
             line.setPresentation(try XCTUnwrap(ShelfPresentation.containing(Set(visible))), requestFocus: false)
             line.setStacksShelves(scenario["stacked"] as? Bool ?? false)
             for kind in try required(scenario["pinnedOnlyKinds"], [String].self) {
-                switch try shelf(kind) { case .images: line.setFavoritesOnly(true); case .texts: line.texts.setFavoritesOnly(true); case .links: line.links.setFavoritesOnly(true) }
+                switch try shelf(kind) { case .images: line.setFavoritesOnly(true); case .texts: line.texts.setFavoritesOnly(true); case .links: line.links.setFavoritesOnly(true); case .files: line.files.setFavoritesOnly(true) }
             }
             line.onImageMarkupRequested = { _ in effects.append("markup") }
             let keyboard = LineKeyboard(line: line, onCopy: { _ in effects.append("copy") }, onPreview: { _ in effects.append("preview") },
                 onClose: {}, onTextCopy: { _ in effects.append("copy") }, onTextPreview: { _ in effects.append("preview") },
-                onLinkPreview: { _ in effects.append("preview") })
+                onLinkPreview: { _ in effects.append("preview") }, onFilePreview: { _ in effects.append("preview") })
             for (index, step) in try required(scenario["steps"], [[String: Any]].self).enumerated() {
                 // Library writes (pin, take down) and image-row changes count as effects too.
                 effects.removeAll(); let revisionBefore = store.revision, imagesBefore = line.items.map { "\($0.id)-\($0.pinned)" }

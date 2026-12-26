@@ -29,7 +29,7 @@ versioned behavioral specification. Its synthetic items use portable aliases and
 are listed newest first. Every step contains an expected active row, focused
 item, complete selection, visible rows and native search-editing state.
 
-The current nineteen scenarios (118 observations per platform) cover one selected image on opening, reopening,
+The current twenty-two scenarios (138 observations per platform) cover one selected image on opening, reopening,
 hidden/empty/filtered image fallback, column-preserving vertical navigation and
 clamping, hidden/empty row skipping, horizontal navigation, adding and hiding
 rows, search caret keys, empty shelves, remapping, disabling and restoring defaults,
@@ -51,9 +51,15 @@ contract's scope as the product grows; passing the current shelf scenarios is no
 a claim that every feature has cross-platform coverage.
 
 A scenario with `stacked: true` runs with the stacked layout on. `stacked-shelves` puts the visible
-shelves on one rope: images on the left, links in the middle and texts on the right, each as its own
+shelves on one rope: images on the left, then files, links and texts, each as its own
 pile with the newest card on top. Left and Right browse a pile; Up, Down and Tab move between piles
 and arrive at the card on top. It is off by default on both platforms.
+
+An item set can hold `file` items, and a text with `ready: true` is a ready text.
+`file-shelf-navigation-and-toggle` and `stacked-shelves-with-files` cover the Files shelf;
+`ready-texts-lead-the-shelf-and-stay` checks that a ready text is first and that S leaves it.
+`copied-files-shelf`, `ready-texts` and `qr-links` describe the rest. The Windows file list, thumbnails
+and QR scan of a real screenshot need native Windows acceptance; the Node tests do not cover them.
 
 `policy.sharedBehaviors` records shared user-visible behavior outside shelf
 navigation, with how macOS and Windows each implement it; the checker rejects an

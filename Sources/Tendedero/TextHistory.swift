@@ -11,10 +11,12 @@ final class TextHistory: ObservableObject {
         var pinned: Bool
         /// User label; the clipboard value remains in `text` unchanged.
         var title: String? = nil
+        /// Ready texts lead the shelf and stay there.
+        var ready: Bool? = nil
 
         static func == (lhs: Entry, rhs: Entry) -> Bool {
             lhs.id == rhs.id && lhs.capturedAt == rhs.capturedAt && lhs.pinned == rhs.pinned
-                && lhs.title == rhs.title && lhs.text.utf8.elementsEqual(rhs.text.utf8)
+                && lhs.title == rhs.title && lhs.ready == rhs.ready && lhs.text.utf8.elementsEqual(rhs.text.utf8)
         }
     }
     @Published private(set) var entries: [Entry] = [] { didSet { invalidateDisplayProjection() } }
@@ -100,7 +102,7 @@ final class TextHistory: ObservableObject {
     private func reloadFromLibrary() {
         guard let library else { return }
         do {
-            let updated = try library.shelfItems(.text).map { Entry(id: $0.id, text: $0.text ?? "", capturedAt: $0.createdAt, pinned: $0.favorite, title: $0.shelfName) }
+            let updated = try library.shelfItems(.text).map { Entry(id: $0.id, text: $0.text ?? "", capturedAt: $0.createdAt, pinned: $0.favorite, title: $0.shelfName, ready: $0.readyAt == nil ? nil : true) }
             if updated != entries { entries = updated; sanitizeFocus() }
         }
         catch { notice = L("Library could not be saved or opened") }
@@ -160,6 +162,10 @@ final class TextHistory: ObservableObject {
         proposed[index].pinned.toggle()
         if save(proposed) { entries = proposed }
         sanitizeFocus()
+    }
+    func setReady(_ ids: [UUID], _ ready: Bool) {
+        guard let library, !ids.isEmpty else { return }
+        do { try library.setReady(ids, ready) } catch { notice = error.localizedDescription }
     }
     @discardableResult func updateText(_ id: UUID, to text: String) -> Bool {
         if let library { do { try library.update(id) { $0.text = text }; return true } catch { notice = L("Could not save text history"); return false } }

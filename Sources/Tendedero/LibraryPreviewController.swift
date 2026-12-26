@@ -75,7 +75,7 @@ import Combine
         if record.kind == .image, let image, let url = record.fileURL, !isRecordingFile(url) {
             guard previousID == id || image.replaceImage(url: url) else { return }; currentID = id; if previousID != id { wireImageMarkup(image, id: id) }; updateControls(); image.show(); return
         }
-        if record.kind == .link, let link { link.replace(record); currentID = id; updateControls(); link.show(); return }
+        if record.kind == .link || record.kind == .file, let link { link.replace(record); currentID = id; updateControls(); link.show(); return }
         let reusable = window
         image?.scroll.endPan(); image = nil; text = nil; link = nil; empty = nil
         currentID = id; generation += 1; let token = generation
@@ -97,7 +97,7 @@ import Combine
             image = preview; controls = preview.controls; wireImageMarkup(preview, id: id)
             preview.window.collectionBehavior = [.fullScreenAuxiliary, .canJoinAllSpaces]
             preview.onKey = { [weak self] in self?.handle($0) ?? false }; preview.onClose = { [weak self] in self?.didClose(token) }; wireMouseFocus(preview.window); preview.show()
-        case .link:
+        case .link, .file:
             let preview = LinkPreview(record: record, keyboardBindings: model.keyboardBindings, window: reusable); link = preview; controls = preview.controls
             preview.onKey = { [weak self] in self?.handle($0) ?? false }; preview.onClose = { [weak self] in self?.didClose(token) }; wireMouseFocus(preview.window); preview.show()
         }

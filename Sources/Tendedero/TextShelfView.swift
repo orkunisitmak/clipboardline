@@ -68,6 +68,12 @@ private struct TextCard: View {
                 .overlay(alignment: .topTrailing) { FavoriteBadge(pinned: entry.pinned, visible: (hovering || texts.focusedID == entry.id) && !dragging) }
                 .overlay(TextGrabArea(entry: entry, line: line, texts: texts))
                 .overlay(alignment: .bottomLeading) { QuickSelectionBadge(number: quickNumber) }
+                .overlay(alignment: .bottomTrailing) {
+                    if entry.ready == true {
+                        Text(L("Ready")).font(.system(size: 9, weight: .semibold)).padding(.horizontal, 6).padding(.vertical, 2)
+                            .background(renderState.theme.accent(.texts).opacity(0.9), in: Capsule()).foregroundStyle(.white).padding(5).allowsHitTesting(false)
+                    }
+                }
                 .overlay(alignment: .bottom) {
                     if texts.copiedIDs.contains(entry.id) { CopyBadge(title: L("Text copied")) }
                 }
@@ -77,7 +83,7 @@ private struct TextCard: View {
                 .animation(.easeOut(duration: 0.2), value: texts.copiedIDs.contains(entry.id))
                 .onHover { hovering = $0 }
         }
-        .accessibilityElement(children: .ignore).accessibilityLabel(entry.title ?? String(entry.text.prefix(180)))
+        .accessibilityElement(children: .ignore).accessibilityLabel((entry.ready == true ? L("Ready text") + ", " : "") + (entry.title ?? String(entry.text.prefix(180))))
         .background(GeometryReader { g in Color.clear.preference(key: HitRectsKey.self, value: [entry.id: g.frame(in: .global)]) })
     }
 }
@@ -121,6 +127,7 @@ struct TextGrabArea: NSViewRepresentable {
             let menu = NSMenu()
             menu.addItem(ClosureMenuItem(L("Copy")) { texts.copyAction(id) })
             menu.addItem(ClosureMenuItem(line.menuPinIsUnpin(id, shelf: .texts) ? L("Unpin") : L("Pin favorite")) { line.pinFromMenu(id, shelf: .texts) })
+            menu.addItem(ClosureMenuItem(line.menuReadyIsRemove(id) ? L("Remove from ready texts") : L("Make a ready text")) { line.toggleReadyFromMenu(id) })
             menu.addItem(ClosureMenuItem(L("Name and pin…")) { line.requestNameAndPin(id, on: .texts) })
             menu.addItem(ClosureMenuItem(L("Preview")) { line.onTextPreviewRequested?(id) })
             menu.addItem(ClosureMenuItem(L("Move to Trash…")) {

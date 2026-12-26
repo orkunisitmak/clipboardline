@@ -46,6 +46,8 @@ function fixture({deferInitialState=false,initialVisible=true,queuedAnimationFra
   if(action==='saveImage')selected.forEach(item=>{item.crop=clone(payload.crop);item.annotations=clone(payload.annotations);});
   if(action==='pin')selected.forEach(item=>item.pinned=typeof payload.value==='boolean'?payload.value:!item.pinned);
   if(action==='name')selected.forEach(item=>{item.name=payload.name;item.pinned=true;});
+  if(action==='ready')selected.forEach((item,index)=>{const ready=typeof payload.value==='boolean'?payload.value:selected.some(value=>value.readyAt==null);if(ready){item.readyAt??=commands.length+index;item.pinned=true;}else delete item.readyAt;});
+  if(action==='fileDetails')trashResult=Object.fromEntries(selected.map(item=>[item.id,/missing/.test(item.path)?{missing:true}:{missing:false,folder:false,bytes:2048}]));
   if(action==='remove'){removed=selected.map(clone);selected.forEach(item=>{if(item.pinned)item.hiddenFromShelf=true;else item.trashedAt=Date.now();});state.canUndo=true;}
   if(action==='undo'){for(const before of removed)Object.assign(state.items.find(item=>item.id===before.id),before);state.canUndo=false;}
   if(action==='trash'||action==='trashUndoably'){trashRemoved=selected.filter(item=>!item.trashedAt).map(clone);trashResult={ids:trashRemoved.map(item=>item.id)};selected.forEach(item=>{item.trashedAt=Date.now();item.hiddenFromShelf=true;});state.canUndoTrash=trashRemoved.length>0;}
@@ -410,7 +412,7 @@ test('late Hide response cannot replace a newer native global search opening',as
 });
 
 // Piles are drawn in rope order; the shared contract lists visible kinds in one fixed order.
-function shownKinds(f){const shown=[...f.main.matchAll(/<section class="shelf(?: active-shelf)?\s*" data-shelf="([^"]+)"/g)].map(match=>match[1]);return /class="content shelves stacked"/.test(f.main)?['image','text','link'].filter(kind=>shown.includes(kind)):shown;}
+function shownKinds(f){const shown=[...f.main.matchAll(/<section class="shelf(?: active-shelf)?\s*" data-shelf="([^"]+)"/g)].map(match=>match[1]);return /class="content shelves stacked"/.test(f.main)?['image','text','link','file'].filter(kind=>shown.includes(kind)):shown;}
 test('shared macOS/Windows shelf contract runs through actual renderer handlers',async()=>{
  const contractFile=path.resolve(__dirname,'../../contracts/shelf-behavior.json'),raw=fs.readFileSync(contractFile),contract=JSON.parse(raw);
  assert.equal(contract.schemaVersion,1);assert.equal(contract.contractId,'clipboardline.shelves.v1');
@@ -418,8 +420,8 @@ test('shared macOS/Windows shelf contract runs through actual renderer handlers'
  try{for(const scenario of contract.scenarios){
   const f=fixture();await f.ready();let store=null;const links=new Map(),aliases=new Map(),values=contract.itemSets[scenario.itemSet].map((entry,index)=>{
    const id='20000000-0000-4000-8000-'+String(index+1).padStart(12,'0');aliases.set(id,entry.id);
-   const source=f.state.items.find(value=>value.kind===entry.kind);
-   return{...structuredClone(source),id,createdAt:10000-index,name:entry.kind==='image'?entry.text:'',text:entry.kind==='text'?entry.text:'',title:entry.kind==='link'?entry.text:'',url:entry.kind==='link'?'https://example.com/contract/'+entry.id:''};
+   const source=f.state.items.find(value=>value.kind===(entry.kind==='file'?'text':entry.kind));
+   return{...structuredClone(source),id,kind:entry.kind,...(entry.kind==='file'?{path:'C:\\Synthetic\\'+entry.text+'.pdf'}:{}),...(entry.ready?{readyAt:1,pinned:true}:{}),createdAt:10000-index,name:entry.kind==='image'?entry.text:'',text:entry.kind==='text'?entry.text:'',title:entry.kind==='link'?entry.text:'',url:entry.kind==='link'?'https://example.com/contract/'+entry.id:''};
   });
   const kinds=new Map(contract.itemSets[scenario.itemSet].map(entry=>[entry.id,entry.kind]));
   f.api.emit({items:values,settings:{...f.state.settings,visibleKinds:scenario.visibleKinds,stackShelves:scenario.stacked===true}});await f.ready();
@@ -433,7 +435,7 @@ test('shared macOS/Windows shelf contract runs through actual renderer handlers'
    else if(step.action==='remap'){const localShortcuts={...f.state.settings.localShortcuts};if(step.key===null)delete localShortcuts[step.binding];else localShortcuts[step.binding]=step.key==='KeyX'?'X':step.key;f.api.emit({settings:{...f.state.settings,localShortcuts}});}
    else if(step.action==='key')await f.key(step.code,searchEditing?{target:editor}:{});
    else if(['up','down','left','right'].includes(step.action))await f.key({up:'ArrowUp',down:'ArrowDown',left:'ArrowLeft',right:'ArrowRight'}[step.action],searchEditing?{target:editor}:{});
-   else if(step.action==='toggle')await f.key({image:'KeyI',text:'KeyT',link:'KeyL'}[step.kind],{shift:true});
+   else if(step.action==='toggle')await f.key({image:'KeyI',text:'KeyT',link:'KeyL',file:'KeyF'}[step.kind],{shift:true});
    else if(step.action==='switchShelf')await f.key('Tab');
    else if(step.action==='command')await f.key(step.code,step.ctrl?{ctrl:true}:{});
    else if(step.action==='openSearch')await f.key('KeyS',{shift:true});
@@ -1330,6 +1332,33 @@ test('Action Palette finds both English and Turkish Settings History commands in
  assert.match(f.main,/data-retention="link"/);
 });
 
+function fileItems(f,...paths){const source=f.state.items.find(value=>value.kind==='text');return paths.map((path,index)=>({...structuredClone(source),id:'50000000-0000-4000-8000-'+String(index).padStart(12,'0'),kind:'file',path,text:'',createdAt:9000-index}));}
+test('file cards show the name, size and a missing file, and open, preview and copy as files',async()=>{
+ const f=fixture();await f.ready();const [report,gone]=fileItems(f,'C:\\Synthetic\\Report <1>.pdf','C:\\Synthetic\\missing.txt');
+ f.api.emit({items:[...f.state.items,report,gone],settings:{...f.state.settings,captureFiles:true,visibleKinds:['image','text','link','file']}});await f.ready();
+ const shelf=()=>f.main.slice(f.main.indexOf('data-shelf="file"'));
+ assert.match(shelf(),/Report &lt;1&gt;\.pdf/);assert.match(shelf(),/PDF · 2 KB/);assert.match(shelf(),/missing-file/);assert.match(shelf(),/Moved or deleted/);
+ await f.click('activate-shelf',{kind:'file'});assert.equal(focusedCard(f),report.id);
+ await f.key('KeyO',{ctrl:true});assert.equal(f.commands.some(entry=>entry.action==='openLink'),false,'a file is never opened as an address');
+ await f.key('Space');assert.match(f.overlay,/file-preview/);assert.match(f.overlay,/C:\\Synthetic\\Report &lt;1&gt;\.pdf/);
+ await f.key('KeyO',{ctrl:true});assert.deepEqual(JSON.parse(JSON.stringify(f.commands.filter(entry=>entry.action==='openFile').map(entry=>entry.payload))),[{id:report.id}]);
+ await f.key('Space');await f.key('Enter');assert.deepEqual([...f.commands.filter(entry=>entry.action==='copy').at(-1).payload.ids],[report.id]);
+});
+test('Shift+F shows the file shelf, and the shelf shortcuts skip it until files are used',async()=>{
+ const f=fixture();await f.ready();await f.key('KeyB',{ctrl:true,shift:true});await f.key('KeyB',{ctrl:true,shift:true});
+ assert.deepEqual([...f.state.settings.visibleKinds],['image','text','link']);
+ await f.key('KeyF',{shift:true});assert.deepEqual([...f.state.settings.visibleKinds],['image','text','link','file']);
+ await f.key('KeyF',{shift:true});assert.deepEqual([...f.state.settings.visibleKinds],['image','text','link']);
+});
+test('R makes a text ready: it leads the shelf, S leaves it, and R releases it',async()=>{
+ const f=fixture();await f.ready();const [first,second]=f.state.items.filter(value=>value.kind==='text').map(value=>value.id);
+ const order=()=>{const at=f.main.indexOf('data-shelf="text"'),end=f.main.indexOf('</section>',at);return[...f.main.slice(at,end).matchAll(/data-item-id="([^"]+)"/g)].map(match=>match[1]);};
+ assert.deepEqual(order(),[first,second]);await f.click('activate-shelf',{kind:'text'});await f.key('ArrowRight');assert.equal(focusedCard(f),second);
+ await f.key('KeyR');assert.deepEqual(order(),[second,first]);assert.match(f.main,/class="ready-badge">Ready</);
+ await f.key('KeyS');assert.equal(f.commands.some(entry=>entry.action==='remove'),false);assert.deepEqual(order(),[second,first]);
+ await f.key('KeyR');assert.deepEqual(order(),[first,second]);assert.doesNotMatch(f.main,/ready-badge/);
+ await f.click('activate-shelf',{kind:'link'});const count=f.commands.length;await f.key('KeyR');assert.equal(f.commands.slice(count).some(entry=>entry.action==='ready'),false);
+});
 test('stacked shelves share one rope with images, links and texts as piles',async()=>{
  const f=fixture();await f.ready();const source=f.state.items.find(value=>value.kind==='text'),others=f.state.items.filter(value=>value.kind!=='text');
  const id=index=>'40000000-0000-4000-8000-'+String(index).padStart(12,'0'),texts=Array.from({length:9},(_,index)=>({...structuredClone(source),id:id(index),createdAt:10000-index,text:'Pile '+index}));

@@ -50,12 +50,24 @@
         "macos": "New system screenshots always reach the Images shelf: ScreenshotWatcher follows the screenshot location set in macOS, and Settings has no switch for it.",
         "windows": "New files in the Screenshots known folder (PrtSc, Win+Shift+S, Win+PrtSc; the relocated folder when Pictures is redirected) reach the Images shelf by default. Settings > General > Import Windows screenshots (watchSystemScreenshots, on by default) turns this off; folders the user added under Watch image folders stay watched either way.",
         "reason": "Both platforms import system screenshots by default. On macOS this is what the app started as and it has never had a switch. On Windows, Snipping Tool and Win+PrtSc can also copy the capture, so a user who already collects images from the clipboard can keep only that source. User impact: a Windows user can turn system screenshot import off in Settings; a Mac user cannot."
+      },
+      {
+        "id": "copied-file-source",
+        "macos": "Every pasteboard item with a public.file-url is a copied file, whatever else the item carries.",
+        "windows": "The file list is read when the copy offers a URI list, or neither plain text nor an image. An app that offers files together with plain text but no URI list is saved as text.",
+        "reason": "Windows exposes copied files as one CF_HDROP list that Electron does not hand out, so a short-lived helper reads it. User impact: copies from File Explorer hang as files on both platforms; a rare mixed copy from another app can hang as text on Windows."
+      },
+      {
+        "id": "file-card-description",
+        "macos": "The card shows the system's name for the file type and the size.",
+        "windows": "The card shows the file extension and the size.",
+        "reason": "Each platform uses the description its own file manager data makes available without opening the file."
       }
     ],
     "sharedBehaviors": [
       {
         "id": "stacked-shelves",
-        "behavior": "Settings can stack the visible shelves on one rope: images on the left, links in the middle and texts on the right, each as its own pile with the newest card on top. Left and Right browse inside a pile, Up, Down and Tab move between piles and arrive at the card on top. A pile being browsed keeps its card when a copy arrives. Off by default.",
+        "behavior": "Settings can stack the visible shelves on one rope: images on the left, then files, links and texts, each as its own pile with the newest card on top. Left and Right browse inside a pile, Up, Down and Tab move between piles and arrive at the card on top. A pile being browsed keeps its card when a copy arrives. Off by default.",
         "macos": "Line.stacksShelves (defaults key stacksShelves), StackTop and ShelfSpan in ShelfStack.swift, drawn by LineView.",
         "windows": "The stackShelves setting with shelfOrder, topIndex and pileCards in renderer.js."
       },
@@ -154,8 +166,8 @@
         "behavior": "The Link shelf lists links by when they were last copied, falling back to when they were captured, so copying an older link moves it to the first slot; Text and Image shelves stay in capture order. Copying a stored link again records the copy time and keeps its date added, so Newest first and Date added do not change, and it still counts as freshly captured for retention.",
         "macos": "LibraryStore.shelfItems orders the .link kind by COALESCE(copied,created) DESC; LibraryStoreTests.testRecapturedLinkMovesLeftAndRenewsTemporaryCaptureWithoutResettingOriginalDate covers a recaptured link.",
         "windows": "rowItems in renderer.js sorts the link kind by the newer of lastCopiedAt and createdAt (a link saved by an earlier build had createdAt renewed on a re-copy), and Store.insert keeps createdAt and sets lastCopiedAt and lastCapturedAt when a stored link is captured again, with expire() reading lastCapturedAt before createdAt like macOS prune; shelf-render.test.cjs and media-revision.test.cjs cover it."
-        },
-        {
+      },
+      {
         "id": "image-recopy-dedupe",
         "behavior": "Copying the same image again keeps one Library item: the existing item moves to the front and keeps its pin, name, tags and folders. A different image is a new item.",
         "macos": "LibraryStore.captureImage finds a live image with identical original bytes (file size first, then SHA-256), moves it to the front and removes the duplicate clipboard PNG; LibraryStoreTests.testRecopiedIdenticalImageMovesTheExistingItemToTheFrontAndKeepsItsOrganization covers it.",
@@ -274,8 +286,8 @@
         "behavior": "A text or a note is saved only while it is at most 1 MiB of UTF-8 bytes, so 600,000 Turkish or CJK characters are refused on both platforms and the edit reports an error.",
         "macos": "LibraryStore.update checks text.utf8.count and note.utf8.count against TextClipboardWatcher.maximumDataBytes and LibraryModel.flushEdits shows Changes could not be saved.",
         "windows": "Store.insert and Store.modify (note, editText, details) count Buffer.byteLength against 1 MiB through sizedText() in model.cjs; model.test.cjs 'a note or edited text over 1 MiB of UTF-8 bytes is refused like on macOS' covers it."
-        },
-        {
+      },
+      {
         "id": "name-fold-keeps-script-marks",
         "behavior": "Tag and folder names are compared without accents and case, but a kana voiced mark and a Devanagari or Thai vowel sign make a different word, so tag or folder は and ば, क and कि, ก and กิ are kept apart.",
         "macos": "LibraryStore.libraryFolded folds with .diacriticInsensitive, which drops Latin-style accents and keeps these marks; addTag, createCollection and renameCollection compare that value; LibraryInteractionTests.testTagAndFolderNamesThatDifferByAKanaDevanagariOrThaiMarkStayDistinctLikeWindows covers it.",
@@ -298,14 +310,14 @@
         "behavior": "A watched folder that is unavailable (for example on an unmounted volume) is skipped while watching but stays in the saved list, so adding or removing another watched folder does not forget it.",
         "macos": "AppDelegate.extraFolders returns every saved folder and existingExtraFolders is the subset that is watched, re-evaluated when a volume mounts; SettingsTests.testAddingAWatchedFolderKeepsOneThatIsCurrentlyUnavailable covers it.",
         "windows": "lib/folder-watchers.cjs skips a watchFolders entry that is not a directory without changing the list; model.test.cjs checks that adding and removing folders keeps an unavailable entry."
-        },
+      },
       {
         "id": "watched-folder-failures",
         "behavior": "An image added to a watched folder is imported once its writes settle. If it cannot be imported, a notice uses the shared \"File could not be read or safely saved\" catalog key in the selected language; only a source file removed before it is imported produces no notice and no item. A folder that cannot be watched is skipped without a notice.",
         "macos": "ImageHistory.add sets the library notice to HistoryFiles.Failure.unsafeFile (\"File could not be read or safely saved\") when a watched image cannot be hung. ScreenshotWatcher logs and skips a folder it cannot open.",
         "windows": "lib/folder-watchers.cjs reports the same catalog key through the main-process notice path, suppresses ENOENT only when the watched source no longer exists, and skips a folder it cannot watch; folder-watchers.test.cjs drives real file-system events with the actual Store."
       },
-        {
+      {
         "id": "disabled-undo-names-the-surface",
         "behavior": "A disabled undo row first says where it is available: Undo trash on the shelves reads \"Available in Library\" and Undo take down in the Library reads \"Available on the shelves\"; \"Nothing to undo\" is shown only on the surface where the undo exists.",
         "macos": "ActionBarMenuAction.undoRemoveFromLine and .undoTrash pick the surface reason before \"Nothing to undo\"; ActionBarCatalogTests.testDisabledRowsNameTheSurfaceOrSelectionThatIsMissing covers it.",
@@ -358,6 +370,24 @@
         "behavior": "When a captured image arrives while the shelf is closed and the 'When something new hangs' setting is enabled, the shelf peeks open for 2.5 seconds without stealing activation from the foreground application. Leaving the shelf retracts it once the 2.5 second window and 0.5 second leave delay expire; resting the pointer over shelf controls or dragging a card holds or promotes the reveal so the shelf stays open throughout the drag. When the setting is off, new captures hang without revealing the shelf.",
         "macos": "AppDelegate.hangCapture calls comeDown -> reveal(peekFor: 2.5) on a borderless nonactivating LinePanel when AppDelegate.peeksAtNew is enabled, keeping NSApplication inactive and pointerFocus auto-retractable via stepRevealLifecycle until 2.5 seconds plus the 0.5 second retractDelay elapse without GrabView.isDragging or pointer hover; ShelfPresentationTests.testCapturedImagePeekRespectsSettingKeepsNonActivatingPanelRetractsAfterDelayAndStaysOpenDuringDrag (also wired in HistoryTestRunner) covers setting toggle suppression, nonactivating panel presentation, timed auto-retract, and drag hold.",
         "windows": "main.cjs revealCapturedImage opens the shelf via show(..., {focus: false, peekMs: 2500}) using BrowserWindow.showInactive() and PeekController (2500 ms timer and 500 ms release delay) while keeping foreground focus in the external app, holds on pointer hover, and cancels/promotes peek via cancelPeek, startDrag, and dragStartOverlay without closing during a cancelled drag. windows/tests/peek-acceptance.cjs (run inside windows/tests/electron-smoke.cjs for source, packaged, and installed builds) covers real showInactive foreground preservation, 2500 ms auto-retract, hover hold/leave retract, drag promotion staying open, and the openAfterScreenshot setting toggle alongside unit tests in peek-controller.test.cjs and renderer-ui.test.cjs."
+      },
+      {
+        "id": "copied-files-shelf",
+        "behavior": "With 'Hang copied files' on (off by default), files and folders copied in the file manager hang on a Files shelf, one card per file, up to 100 per copy, the first copied file first. A card keeps only the location: the file is never opened, copied, moved or deleted by the app, also when the item is permanently deleted. Copying a file again moves its card to the front with its pin, name and folders. Copy and drag hand over the file itself; a missing file leaves the clipboard unchanged and shows a notice, and its card is dimmed and says Moved or deleted. Private clipboard markers exclude the copy. Turning the setting on shows the shelf; Shift+F toggles it, and the shelf shortcuts include it once it is in use. Space previews a file with Open file and Show in Finder or folder.",
+        "macos": "FileClipboardWatcher reads public.file-url items into LibraryStore.captureFiles; LinkHistory with kind .file drives the shelf and FileDetails reads Quick Look pictures off the main thread. FilesReadyTextsAndQRTests covers order, re-copy, untouched originals, copy, missing files, private and own copies, and the keys.",
+        "windows": "readClipboardContent asks native/windows-file-drop.ps1 for the file list, Store.insertFiles saves it, writeClipboard and DragFiles hand over the original paths and the fileDetails command supplies the thumbnail or icon. files-ready-qr.test.cjs covers the store, admission, drag and export; renderer-ui.test.cjs covers the shelf, keys and preview."
+      },
+      {
+        "id": "ready-texts",
+        "behavior": "Make a ready text (R, the card's commands or the Library details) keeps a text pinned and first on the text shelf, in the order the texts were made ready. New copies hang after ready texts; copying the same text again keeps its words and place. Unpin and Take down leave it, Take down with a notice, and history limits never remove it. Remove from ready texts turns it back into an ordinary pinned text; Move to Trash still works.",
+        "macos": "LibraryRecord.readyAt, LibraryStore.setReady and shelfItems; FilesReadyTextsAndQRTests.testReadyTextsStayFirstThroughCopiesRemovalUnpinAndExpiry.",
+        "windows": "item.readyAt with the ready action in model.cjs and readyOrder in renderer.js; files-ready-qr.test.cjs and renderer-ui.test.cjs."
+      },
+      {
+        "id": "qr-links",
+        "behavior": "Web addresses in the QR codes of a newly captured image are added to the Links shelf, at most five per image, while link capture and 'Add links from QR codes in new images' (on by default) are on. Codes are read on the device. Wi-Fi, contact, payment and other content is ignored, nothing is opened, and the site is not contacted until the user refreshes the link preview, because a code can hold a one-time sign-in address. Images imported by hand into the Library are not scanned.",
+        "macos": "QRLinks reads the image with Vision off the main thread after AppDelegate.hangCapture; FilesReadyTextsAndQRTests reads a generated code and checks the filter and that no metadata is requested.",
+        "windows": "addQRLinks in main.cjs runs lib/qr.cjs on a worker thread after a clipboard image, a screenshot or a watched-folder image; files-ready-qr.test.cjs reads synthetic codes at several versions, scales, angles and lighting."
       }
     ]
   },
@@ -447,6 +477,56 @@
         "id": "i2",
         "kind": "image",
         "text": "Shared contract i2"
+      }
+    ],
+    "with-files": [
+      {
+        "id": "i1",
+        "kind": "image",
+        "text": "Shared contract i1"
+      },
+      {
+        "id": "t1",
+        "kind": "text",
+        "text": "Shared contract t1"
+      },
+      {
+        "id": "l1",
+        "kind": "link",
+        "text": "Shared contract l1"
+      },
+      {
+        "id": "f1",
+        "kind": "file",
+        "text": "Shared contract f1"
+      },
+      {
+        "id": "f2",
+        "kind": "file",
+        "text": "Shared contract f2"
+      }
+    ],
+    "ready-texts": [
+      {
+        "id": "t1",
+        "kind": "text",
+        "text": "Shared contract t1"
+      },
+      {
+        "id": "t2",
+        "kind": "text",
+        "text": "Shared contract t2"
+      },
+      {
+        "id": "t3",
+        "kind": "text",
+        "text": "Shared contract t3",
+        "ready": true
+      },
+      {
+        "id": "l1",
+        "kind": "link",
+        "text": "Shared contract l1"
       }
     ]
   },
@@ -2505,6 +2585,375 @@
             "focused": "l1",
             "selected": [
               "l1"
+            ],
+            "visibleKinds": [
+              "text",
+              "link"
+            ],
+            "searchEditing": false
+          }
+        }
+      ]
+    },
+    {
+      "id": "file-shelf-navigation-and-toggle",
+      "itemSet": "with-files",
+      "visibleKinds": [
+        "image",
+        "text",
+        "link"
+      ],
+      "pinnedOnlyKinds": [],
+      "steps": [
+        {
+          "action": "open",
+          "expect": {
+            "activeKind": "image",
+            "focused": "i1",
+            "selected": [
+              "i1"
+            ],
+            "visibleKinds": [
+              "image",
+              "text",
+              "link"
+            ],
+            "searchEditing": false
+          }
+        },
+        {
+          "action": "toggle",
+          "kind": "file",
+          "expect": {
+            "activeKind": "image",
+            "focused": "i1",
+            "selected": [
+              "i1"
+            ],
+            "visibleKinds": [
+              "image",
+              "text",
+              "link",
+              "file"
+            ],
+            "searchEditing": false
+          }
+        },
+        {
+          "action": "down",
+          "expect": {
+            "activeKind": "text",
+            "focused": "t1",
+            "selected": [
+              "t1"
+            ],
+            "visibleKinds": [
+              "image",
+              "text",
+              "link",
+              "file"
+            ],
+            "searchEditing": false
+          }
+        },
+        {
+          "action": "down",
+          "expect": {
+            "activeKind": "link",
+            "focused": "l1",
+            "selected": [
+              "l1"
+            ],
+            "visibleKinds": [
+              "image",
+              "text",
+              "link",
+              "file"
+            ],
+            "searchEditing": false
+          }
+        },
+        {
+          "action": "down",
+          "expect": {
+            "activeKind": "file",
+            "focused": "f1",
+            "selected": [
+              "f1"
+            ],
+            "visibleKinds": [
+              "image",
+              "text",
+              "link",
+              "file"
+            ],
+            "searchEditing": false
+          }
+        },
+        {
+          "action": "right",
+          "expect": {
+            "activeKind": "file",
+            "focused": "f2",
+            "selected": [
+              "f2"
+            ],
+            "visibleKinds": [
+              "image",
+              "text",
+              "link",
+              "file"
+            ],
+            "searchEditing": false
+          }
+        },
+        {
+          "action": "left",
+          "expect": {
+            "activeKind": "file",
+            "focused": "f1",
+            "selected": [
+              "f1"
+            ],
+            "visibleKinds": [
+              "image",
+              "text",
+              "link",
+              "file"
+            ],
+            "searchEditing": false
+          }
+        },
+        {
+          "action": "up",
+          "expect": {
+            "activeKind": "link",
+            "focused": "l1",
+            "selected": [
+              "l1"
+            ],
+            "visibleKinds": [
+              "image",
+              "text",
+              "link",
+              "file"
+            ],
+            "searchEditing": false
+          }
+        },
+        {
+          "action": "toggle",
+          "kind": "file",
+          "expect": {
+            "activeKind": "link",
+            "focused": "l1",
+            "selected": [
+              "l1"
+            ],
+            "visibleKinds": [
+              "image",
+              "text",
+              "link"
+            ],
+            "searchEditing": false
+          }
+        }
+      ]
+    },
+    {
+      "id": "stacked-shelves-with-files",
+      "itemSet": "with-files",
+      "stacked": true,
+      "visibleKinds": [
+        "image",
+        "text",
+        "link",
+        "file"
+      ],
+      "pinnedOnlyKinds": [],
+      "steps": [
+        {
+          "action": "open",
+          "expect": {
+            "activeKind": "image",
+            "focused": "i1",
+            "selected": [
+              "i1"
+            ],
+            "visibleKinds": [
+              "image",
+              "text",
+              "link",
+              "file"
+            ],
+            "searchEditing": false
+          }
+        },
+        {
+          "action": "down",
+          "expect": {
+            "activeKind": "file",
+            "focused": "f1",
+            "selected": [
+              "f1"
+            ],
+            "visibleKinds": [
+              "image",
+              "text",
+              "link",
+              "file"
+            ],
+            "searchEditing": false
+          }
+        },
+        {
+          "action": "right",
+          "expect": {
+            "activeKind": "file",
+            "focused": "f2",
+            "selected": [
+              "f2"
+            ],
+            "visibleKinds": [
+              "image",
+              "text",
+              "link",
+              "file"
+            ],
+            "searchEditing": false
+          }
+        },
+        {
+          "action": "down",
+          "expect": {
+            "activeKind": "link",
+            "focused": "l1",
+            "selected": [
+              "l1"
+            ],
+            "visibleKinds": [
+              "image",
+              "text",
+              "link",
+              "file"
+            ],
+            "searchEditing": false
+          }
+        },
+        {
+          "action": "down",
+          "expect": {
+            "activeKind": "text",
+            "focused": "t1",
+            "selected": [
+              "t1"
+            ],
+            "visibleKinds": [
+              "image",
+              "text",
+              "link",
+              "file"
+            ],
+            "searchEditing": false
+          }
+        },
+        {
+          "action": "switchShelf",
+          "expect": {
+            "activeKind": "image",
+            "focused": "i1",
+            "selected": [
+              "i1"
+            ],
+            "visibleKinds": [
+              "image",
+              "text",
+              "link",
+              "file"
+            ],
+            "searchEditing": false
+          }
+        }
+      ]
+    },
+    {
+      "id": "ready-texts-lead-the-shelf-and-stay",
+      "itemSet": "ready-texts",
+      "visibleKinds": [
+        "text",
+        "link"
+      ],
+      "pinnedOnlyKinds": [],
+      "steps": [
+        {
+          "action": "open",
+          "expect": {
+            "activeKind": "text",
+            "focused": "t3",
+            "selected": [
+              "t3"
+            ],
+            "visibleKinds": [
+              "text",
+              "link"
+            ],
+            "searchEditing": false
+          }
+        },
+        {
+          "action": "command",
+          "code": "KeyS",
+          "expect": {
+            "activeKind": "text",
+            "focused": "t3",
+            "selected": [
+              "t3"
+            ],
+            "visibleKinds": [
+              "text",
+              "link"
+            ],
+            "searchEditing": false,
+            "effects": []
+          }
+        },
+        {
+          "action": "right",
+          "expect": {
+            "activeKind": "text",
+            "focused": "t1",
+            "selected": [
+              "t1"
+            ],
+            "visibleKinds": [
+              "text",
+              "link"
+            ],
+            "searchEditing": false
+          }
+        },
+        {
+          "action": "right",
+          "expect": {
+            "activeKind": "text",
+            "focused": "t2",
+            "selected": [
+              "t2"
+            ],
+            "visibleKinds": [
+              "text",
+              "link"
+            ],
+            "searchEditing": false
+          }
+        },
+        {
+          "action": "left",
+          "expect": {
+            "activeKind": "text",
+            "focused": "t1",
+            "selected": [
+              "t1"
             ],
             "visibleKinds": [
               "text",
