@@ -76,6 +76,53 @@ import XCTest
         XCTAssertEqual(line.stackTopIndex(for: .links), 0, "Turning back starts the count again")
     }
 
+    func testScrollStartedOnOnePileDoesNotTurnAnother() throws {
+        let fixture = try SyntheticFixture(); defer { fixture.cleanup() }
+        let (line, _) = try makeLine(fixture)
+        line.setStacksShelves(true); defer { line.setStacksShelves(false) }
+        line.revealed = true; line.focusShelf(.texts, requestFocus: false)
+        for _ in 0..<3 { line.scrollStack(horizontal: 0, vertical: -10, precise: true) }
+        line.focusShelf(.links, requestFocus: false)
+        line.scrollStack(horizontal: 0, vertical: -10, precise: true)
+        XCTAssertEqual(line.stackTopIndex(for: .links), 0, "Each pile counts its own movement")
+        for _ in 0..<3 { line.scrollStack(horizontal: 0, vertical: -10, precise: true) }
+        XCTAssertEqual(line.stackTopIndex(for: .links), 1)
+    }
+
+    func testCopyDoesNotHideTheFocusOfAGroupThatStartsAtTheNewestCard() throws {
+        let fixture = try SyntheticFixture(); defer { fixture.cleanup() }
+        let (line, _) = try makeLine(fixture)
+        line.setStacksShelves(true); defer { line.setStacksShelves(false) }
+        line.revealed = true; line.focusShelf(.texts, requestFocus: false)
+        let ids = line.texts.displayEntries.map(\.id)
+        line.texts.select(ids[0], width: 1440)
+        line.texts.moveSelection(5, width: 1440, extending: true)
+        XCTAssertEqual(line.quickSelectionIDs, Array(ids[0..<6]))
+        XCTAssertTrue(line.texts.add("A copy during a group selection"))
+        XCTAssertEqual(line.texts.focusedID, ids[5])
+        XCTAssertEqual(line.quickSelectionIDs, Array(ids[0..<6]), "The whole group stays in view")
+        // A pile nobody browsed still shows the newest card.
+        line.texts.select(ids[0], width: 1440); line.texts.select(try XCTUnwrap(line.texts.displayEntries.first?.id), width: 1440)
+        XCTAssertTrue(line.texts.add("A copy on an untouched pile"))
+        XCTAssertEqual(line.stackTopIndex(for: .texts), 0)
+    }
+
+    func testFallingCardDoesNotShiftTheTopOfThePile() throws {
+        let fixture = try SyntheticFixture(); defer { fixture.cleanup() }
+        let line = Line(defaults: fixture.defaults, inbox: fixture.inbox, now: { fixture.date }, breeze: false, copyImage: { _ in }, copyText: { _ in })
+        for index in 0..<5 { XCTAssertNotNil(line.hang(try fixture.image(name: "Falling \(index).png"), quietly: true)); fixture.date += 1 }
+        line.setPresentation(.all, requestFocus: false); line.setViewportWidth(1440)
+        line.setStacksShelves(true); defer { line.setStacksShelves(false) }
+        line.revealed = true; line.focusShelf(.images, requestFocus: false)
+        let ids = line.displayItems.map(\.id)
+        XCTAssertTrue(line.select(ids[2]))
+        line.drop(ids[0], quietly: true)
+        XCTAssertEqual(line.displayItems.first?.falling, true)
+        XCTAssertEqual(line.quickSelectionIDs.first, ids[2], "Numbers start at the card on top")
+        line.scrollStack(horizontal: 0, vertical: -1, precise: false)
+        XCTAssertEqual(line.focusedID, ids[3], "One step turns one card")
+    }
+
     func testFocusedCardStaysVisibleWhenFewerCardsFit() throws {
         let fixture = try SyntheticFixture(); defer { fixture.cleanup() }
         let (line, _) = try makeLine(fixture)

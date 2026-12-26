@@ -2,13 +2,15 @@ import Foundation
 
 /// The card on top of a pile when the shelves share one rope. The newest card
 /// stays on top until someone browses deeper; then the pile follows that card,
-/// so a capture arriving above it does not turn the page under the reader.
+/// so a capture arriving above it does not turn the page under the reader. A
+/// group that starts at the newest card holds the pile the same way.
 struct StackTop: Equatable {
     private(set) var position = 0
     private(set) var id: UUID?
+    private var held = false
 
     func index<Item: Identifiable>(in values: [Item]) -> Int where Item.ID == UUID {
-        guard position > 0, !values.isEmpty else { return 0 }
+        guard held, !values.isEmpty else { return 0 }
         if values.indices.contains(position), values[position].id == id { return position }
         return values.firstIndex { $0.id == id } ?? min(position, values.count - 1)
     }
@@ -21,7 +23,7 @@ struct StackTop: Equatable {
             let current = self.index(in: values)
             target = index < current ? index : max(current, index - max(1, depth) + 1)
         }
-        return StackTop(position: target, id: values[target].id)
+        return StackTop(position: target, id: values[target].id, held: target > 0 || index > target)
     }
 }
 

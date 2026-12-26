@@ -84,6 +84,7 @@ final class Line: ObservableObject {
     @Published private(set) var stacksShelves = false
     @Published private(set) var stackTop = StackTop()
     private var stackScroll: CGFloat = 0
+    private var stackScrollShelf: Shelf?
     /// Navigation order: rows from the top, or piles from the left.
     var shelfOrder: [Shelf] {
         stacksShelves ? [.images, .links, .texts].filter(presentation.shelves.contains) : presentation.shelves
@@ -97,7 +98,7 @@ final class Line: ObservableObject {
         for shelf in presentation.shelves {
             showStackStart(shelf)
             // Keep the current card in view in the new layout.
-            if let id = focusedItemID(for: shelf), let index = selectableIDs(for: shelf).firstIndex(of: id) { revealInStack(index, on: shelf) }
+            if let id = focusedItemID(for: shelf) { revealInStack(id, on: shelf) }
         }
         setScrollOffset(scrollOffset)
     }
@@ -111,7 +112,7 @@ final class Line: ObservableObject {
         stackDepth = depth
         guard depth > 0 else { return }
         for shelf in presentation.shelves {
-            if let id = focusedItemID(for: shelf), let index = selectableIDs(for: shelf).firstIndex(of: id) { revealInStack(index, on: shelf, keepingOthers: true) }
+            if let id = focusedItemID(for: shelf) { revealInStack(id, on: shelf, keepingOthers: true) }
         }
     }
     private func showStackStart(_ shelf: Shelf) {
@@ -120,6 +121,14 @@ final class Line: ObservableObject {
         case .texts: texts.showStackStart()
         case .links: links.showStackStart()
         }
+    }
+    private func revealInStack(_ id: UUID, on shelf: Shelf, keepingOthers: Bool = false) {
+        let index = switch shelf {
+        case .images: displayItems.firstIndex { $0.id == id }
+        case .texts: texts.displayEntries.firstIndex { $0.id == id }
+        case .links: links.displayEntries.firstIndex { $0.id == id }
+        }
+        if let index { revealInStack(index, on: shelf, keepingOthers: keepingOthers) }
     }
     private func revealInStack(_ index: Int, on shelf: Shelf, keepingOthers: Bool = false) {
         switch shelf {
@@ -138,6 +147,11 @@ final class Line: ObservableObject {
         case .links: links.stackTop.index(in: links.displayEntries)
         }
     }
+    /// The top of a pile counted in `selectableIDs`, which leave out falling images.
+    func selectableStackTop(for shelf: Shelf) -> Int {
+        let top = stackTopIndex(for: shelf)
+        return shelf == .images ? displayItems.prefix(top).filter { !$0.falling }.count : top
+    }
     /// The pile under a horizontal position on the shared rope.
     func stackedShelf(atX x: CGFloat) -> Shelf {
         let order = shelfOrder
@@ -148,16 +162,17 @@ final class Line: ObservableObject {
         let delta = abs(horizontal) > abs(vertical) ? horizontal : vertical
         guard delta != 0, delta.isFinite else { return }
         // The total runs against the delta, so equal signs mean the direction turned.
-        if stackScroll * delta > 0 { stackScroll = 0 }
+        if stackScrollShelf != activeShelf || stackScroll * delta > 0 { stackScroll = 0 }
+        stackScrollShelf = activeShelf
         stackScroll -= precise ? delta / 36 : (delta > 0 ? 1 : -1)
         let steps = Int(stackScroll)
         guard steps != 0 else { return }
         stackScroll -= CGFloat(steps)
         let ids = selectableIDs(for: activeShelf)
         guard !ids.isEmpty else { return }
-        let target = max(0, min(ids.count - 1, stackTopIndex(for: activeShelf) + steps))
+        let target = max(0, min(ids.count - 1, selectableStackTop(for: activeShelf) + steps))
         // A chosen group survives browsing; otherwise the top card is the selection.
-        if activeSelectionCount > 1 { revealInStack(target, on: activeShelf); refreshThumbnails(); return }
+        if activeSelectionCount > 1 { revealInStack(ids[target], on: activeShelf); refreshThumbnails(); return }
         for shelf in Shelf.allCases where shelf != activeShelf { cancelSelection(on: shelf) }
         selectItem(ids[target], on: activeShelf)
     }
@@ -221,7 +236,7 @@ final class Line: ObservableObject {
         let ids = stacksShelves ? selectableIDs(for: next) : []
         if !ids.isEmpty { for shelf in Shelf.allCases { cancelSelection(on: shelf) } }
         focusShelf(next)
-        if !ids.isEmpty { selectItem(ids[min(stackTopIndex(for: next), ids.count - 1)], on: next) }
+        if !ids.isEmpty { selectItem(ids[min(selectableStackTop(for: next), ids.count - 1)], on: next) }
     }
     func toggleBothShelves() { setPresentation(presentation.shelves.count > 1 ? activeShelf.presentation : library == nil ? .both : .all) }
     func setShelfVisible(_ shelf: Shelf, visible: Bool) {
@@ -369,7 +384,7 @@ final class Line: ObservableObject {
     var quickSelectionIDs: [UUID] {
         guard searchEditingShelf == nil else { return [] }
         if stacksShelves {
-            return Array(selectableIDs(for: activeShelf).dropFirst(stackTopIndex(for: activeShelf)).prefix(Layout.stackDepth(width: viewportWidth)))
+            return Array(selectableIDs(for: activeShelf).dropFirst(selectableStackTop(for: activeShelf)).prefix(Layout.stackDepth(width: viewportWidth)))
         }
         let data = quickSelectionData()
         if let start = quickPageStart(data) {
@@ -534,7 +549,7 @@ final class Line: ObservableObject {
             let shelf = order[row], results = selectableIDs(for: shelf)
             if !results.isEmpty {
                 // A pile has no columns: arrive at the card on top of it.
-                let target = results[min(stacksShelves ? stackTopIndex(for: shelf) : column, results.count - 1)]
+                let target = results[min(stacksShelves ? selectableStackTop(for: shelf) : column, results.count - 1)]
                 cancelSelection(); texts.cancelSelection(); links.cancelSelection()
                 focusShelf(shelf, requestFocus: false)
                 selectItem(target, on: shelf)

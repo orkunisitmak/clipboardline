@@ -136,9 +136,9 @@ const STACK_ORDER=['image','link','text'],MAXIMUM_STACK_DEPTH=6;
 function stacked(){return state.settings.stackShelves===true;}
 function shelfOrder(){const kinds=visibleKinds();return stacked()?STACK_ORDER.filter(kind=>kinds.includes(kind)):kinds;}
 function stackGeometry(){const size=state.settings.cardSize||'medium',card={small:120,medium:150,large:202}[size],peek={small:18,medium:22,large:30}[size],zone=(Number(window.innerWidth)||1600)/shelfOrder().length;return {card,peek,zone,depth:Math.max(1,Math.min(MAXIMUM_STACK_DEPTH,1+Math.floor((zone-48-card)/peek)))};}
-// The newest card stays on top until someone browses deeper; then the pile follows that card when a copy arrives above it.
-function topIndex(kind,values=rowItems(kind)){const top=ui.tops[kind];if(!top?.index||!values.length)return 0;if(values[top.index]?.id===top.id)return top.index;const index=values.findIndex(value=>value.id===top.id);return index<0?Math.min(top.index,values.length-1):index;}
-function showOnTop(kind,index,values=rowItems(kind),keepOthers=false){if(!stacked()||!values[index])return;let target=index;if(keepOthers){const current=topIndex(kind,values);target=index<current?index:Math.max(current,index-stackGeometry().depth+1);}ui.tops[kind]={index:target,id:values[target].id};}
+// The newest card stays on top until someone browses deeper; then the pile follows that card when a copy arrives above it. A group that starts at the newest card holds the pile the same way.
+function topIndex(kind,values=rowItems(kind)){const top=ui.tops[kind];if(!top?.held||!values.length)return 0;if(values[top.index]?.id===top.id)return top.index;const index=values.findIndex(value=>value.id===top.id);return index<0?Math.min(top.index,values.length-1):index;}
+function showOnTop(kind,index,values=rowItems(kind),keepOthers=false){if(!stacked()||!values[index])return;let target=index;if(keepOthers){const current=topIndex(kind,values);target=index<current?index:Math.max(current,index-stackGeometry().depth+1);}ui.tops[kind]={index:target,id:values[target].id,held:target>0||index>target};}
 // Fewer cards fit after a narrower window, bigger cards or another pile; the focused card must stay in the visible part.
 let lastStackDepth=0;
 function keepFocusInPiles(){const depth=stacked()?stackGeometry().depth:0;if(depth===lastStackDepth)return;lastStackDepth=depth;if(!depth)return;for(const kind of shelfOrder()){const values=rowItems(kind),index=values.findIndex(value=>value.id===ui.focus);if(index>=0)showOnTop(kind,index,values,true);}}

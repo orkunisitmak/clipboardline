@@ -1330,6 +1330,20 @@ test('Action Palette finds both English and Turkish Settings History commands in
  assert.match(f.main,/data-retention="link"/);
 });
 
+test('a copy does not hide the focus of a group that starts at the newest card of a pile',async()=>{
+ const f=fixture();await f.ready();const source=f.state.items.find(value=>value.kind==='text'),others=f.state.items.filter(value=>value.kind!=='text');
+ const text=(index,createdAt)=>({...structuredClone(source),id:'41000000-0000-4000-8000-'+String(index).padStart(12,'0'),createdAt,text:'Group '+index}),texts=Array.from({length:9},(_,index)=>text(index,10000-index));
+ f.api.emit({items:[...others,...texts],settings:{...f.state.settings,visibleKinds:['image','text','link'],stackShelves:true}});await f.ready();
+ const pile=()=>[...f.main.slice(f.main.indexOf('data-shelf="text"')).matchAll(/z-index:\d+" data-item-id="([^"]+)"/g)].map(match=>match[1]);
+ const depth=pile().length;await f.click('activate-shelf',{kind:'text'});for(let step=1;step<depth;step++)await f.key('ArrowRight',{shift:true});
+ assert.equal(focusedCard(f),texts[depth-1].id);assert.equal(pile()[0],texts[0].id);
+ f.api.emit({items:[...others,text(90,20000),...texts]});await f.ready();
+ assert.deepEqual(pile(),texts.slice(0,depth).map(value=>value.id),'The whole group stays in view');assert.equal(selectedCards(f).length,depth);
+ await f.key('ArrowLeft');await f.key('Digit1');for(let step=0;step<depth+2;step++)await f.key('ArrowLeft');
+ assert.equal(pile()[0],'41000000-0000-4000-8000-000000000090');
+ f.api.emit({items:[...others,text(91,30000),text(90,20000),...texts]});await f.ready();
+ assert.equal(pile()[0],'41000000-0000-4000-8000-000000000091','A pile left at the newest card still shows a new copy');
+});
 test('stacked shelves share one rope with images, links and texts as piles',async()=>{
  const f=fixture();await f.ready();const source=f.state.items.find(value=>value.kind==='text'),others=f.state.items.filter(value=>value.kind!=='text');
  const id=index=>'40000000-0000-4000-8000-'+String(index).padStart(12,'0'),texts=Array.from({length:9},(_,index)=>({...structuredClone(source),id:id(index),createdAt:10000-index,text:'Pile '+index}));
