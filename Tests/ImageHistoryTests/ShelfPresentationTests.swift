@@ -273,6 +273,60 @@ import XCTest
         wait { Set(spaces(fresh)).isSuperset(of: joined) }
     }
 
+    func testWakeRetractsHoverAndRequiresFreshMenuBarEntry() throws {
+        _ = NSApplication.shared
+        let screen = try XCTUnwrap(NSScreen.main)
+        let fixture = try SyntheticFixture(); defer { fixture.cleanup() }
+        let store = try LibraryStore(defaults: fixture.defaults, inbox: fixture.inbox, now: { fixture.date })
+        let line = Line(defaults: fixture.defaults, inbox: fixture.inbox, now: { fixture.date },
+                        breeze: false, copyImage: { _ in }, copyText: { _ in }, library: store)
+        line.setPresentation(.images, requestFocus: false)
+        let app = AppDelegate(line: line, watchesFiles: false, ownsKeyboardFocus: { true })
+        app.installShelfPanel(reduceMotion: { true })
+        let workspace = NotificationCenter()
+        app.observeShelfWake(in: workspace)
+        let wasDragging = GrabView.isDragging, wasOverFullScreen = FullScreen.showLineOver
+        defer {
+            app.setRevealed(false, restoreApplication: false)
+            app.stopMouseTracking()
+            app.panel.orderOut(nil)
+            app.panel.contentView = nil
+            GrabView.isDragging = wasDragging
+            FullScreen.showLineOver = wasOverFullScreen
+        }
+        FullScreen.showLineOver = true
+        app.openShelfSearch()
+        app.stopMouseTracking() // Keep the physical pointer out of this test.
+        workspace.post(name: NSWorkspace.didWakeNotification, object: nil)
+        wait { !app.pointerRevealIsAllowed(inMenuBar: true) }
+        XCTAssertTrue(app.isRevealed, "Keep a deliberate keyboard session open")
+        XCTAssertEqual(line.searchEditingShelf, .images)
+        line.finishShelfSearchEditing(.images)
+        app.setRevealed(false, restoreApplication: false)
+        _ = app.pointerRevealIsAllowed(inMenuBar: false)
+
+        app.revealFromPointer(on: screen)
+        app.stopMouseTracking()
+        GrabView.isDragging = true
+        workspace.post(name: NSWorkspace.screensDidWakeNotification, object: nil)
+        wait { !app.pointerRevealIsAllowed(inMenuBar: true) }
+        XCTAssertTrue(app.isRevealed, "An active drag must not lose its shelf")
+        GrabView.isDragging = false
+        _ = app.pointerRevealIsAllowed(inMenuBar: false)
+        XCTAssertTrue(app.isRevealed && app.pointerFocus)
+        workspace.post(name: NSWorkspace.didWakeNotification, object: nil)
+        wait { !app.isRevealed && !app.panel.isVisible }
+        XCTAssertFalse(line.revealed)
+        XCTAssertFalse(app.pointerRevealIsAllowed(inMenuBar: true))
+        XCTAssertFalse(app.pointerRevealIsAllowed(inMenuBar: false))
+        XCTAssertTrue(app.pointerRevealIsAllowed(inMenuBar: true))
+
+        // A display-only wake also invalidates a dwell on a hidden shelf.
+        workspace.post(name: NSWorkspace.screensDidWakeNotification, object: nil)
+        wait { !app.pointerRevealIsAllowed(inMenuBar: true) }
+        XCTAssertFalse(app.isRevealed)
+    }
+
     func testCapturedImagePeekRespectsSettingKeepsNonActivatingPanelRetractsAfterDelayAndStaysOpenDuringDrag() throws {
         _ = NSApplication.shared
         let quietFixture = try SyntheticFixture(); defer { quietFixture.cleanup() }
