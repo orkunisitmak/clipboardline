@@ -6,7 +6,7 @@ const fs=require('node:fs');
 const os=require('node:os');
 const path=require('node:path');
 const {Store}=require('../lib/model.cjs');
-const {captureOrder,clipboardChangedSince,copyNewCapture,ownCopySequence,recopyEditedCapture,PASTE_SETTLE_MS}=require('../lib/capture-copy.cjs');
+const {captureOrder,clipboardChangedSince,copyNewCapture,ownCopySequence,PASTE_SETTLE_MS}=require('../lib/capture-copy.cjs');
 
 const png=Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVQIHWP4z8DwHwAFgAI/ScLbtAAAAABJRU5ErkJggg==','base64');
 function fixture(fn){const dir=fs.mkdtempSync(path.join(os.tmpdir(),'clipboardline-capture-copy-'));return Promise.resolve().then(()=>fn(new Store(dir,{clock:()=>1000}),dir)).finally(()=>fs.rmSync(dir,{recursive:true,force:true}));}
@@ -157,32 +157,7 @@ test('a copy the user makes after a capture arrives is not replaced by that capt
   assert.deepEqual(written,[second.id]);
 }));
 
-test('cropping the capture that was just copied copies the cropped image while that copy is still on the clipboard',()=>fixture(async s=>{
-  s.modify('setSettings',{patch:{copyNewCaptures:true}});
-  const written=[],notices=[],write=async selected=>{written.push(selected[0].id);};
-  const capture=s.insert('image',png),other=s.insert('image',Buffer.concat([png,Buffer.from([1])]));
-  const recopy=(item,last,current,extra={})=>recopyEditedCapture({settings:s.data.settings,item,items:s.data.items,last,current,write,warn:()=>{},failed:text=>notices.push(text),...extra});
-  const last={id:capture.id,sequence:7};
-  assert.equal(await recopy(capture,last,7),true);
-  assert.deepEqual(written,[capture.id]);
-  assert.equal(await recopy(capture,last,8),false,'something else was copied after the capture');
-  assert.equal(await recopy(other,last,7),false,'only the capture that was copied');
-  assert.equal(await recopy(capture,null,7),false,'nothing was copied automatically');
-  assert.deepEqual(notices,[]);
-  assert.equal(await recopy(capture,{id:capture.id,sequence:null},7),false,'a copy that could not be checked is left alone');
-  assert.equal(await recopy(capture,last,null),false,'an unknown clipboard state leaves it alone');
-  assert.deepEqual(notices.splice(0),['The edited screenshot was not copied','The edited screenshot was not copied'],'and the user hears that the edit is not on the clipboard');
-  s.modify('setSettings',{patch:{copyNewCaptures:false}});
-  assert.equal(await recopy(capture,last,7),false,'the setting was turned off');
-  s.modify('setSettings',{patch:{copyNewCaptures:true}});
-  assert.equal(await recopy(capture,last,7,{write:async()=>{throw new Error('busy');}}),false);
-  assert.deepEqual(notices,['The edited screenshot was not copied'],'the unedited copy is still on the clipboard');
-  assert.deepEqual(written,[capture.id]);
-  s.modify('trash',{ids:[capture.id]});
-  assert.equal(await recopy(capture,last,7),false,'a capture moved to Trash is left alone');
-}));
-
-test('a copy waiting its turn sees the setting turned off, and a capture taken off the shelf is not copied again',()=>fixture(async s=>{
+test('a copy waiting its turn sees the setting turned off',()=>fixture(async s=>{
   s.modify('setSettings',{patch:{copyNewCaptures:true}});
   const order=captureOrder(),written=[];let readBack;
   const held=new Promise(resolve=>{readBack=resolve;});
@@ -196,10 +171,6 @@ test('a copy waiting its turn sees the setting turned off, and a capture taken o
   s.modify('setSettings',{patch:{copyNewCaptures:false}});readBack();
   assert.equal(await earlier,true);
   assert.equal(await later,false,'turned off while it waited');
-  assert.deepEqual(written,[first.id]);
-  s.modify('setSettings',{patch:{copyNewCaptures:true}});
-  first.hiddenFromShelf=true;
-  assert.equal(await recopyEditedCapture({settings:s.data.settings,item:first,items:s.data.items,last:{id:first.id,sequence:3},current:3,write,warn:()=>{}}),false);
   assert.deepEqual(written,[first.id]);
 }));
 
@@ -230,7 +201,7 @@ test('a changed clipboard after an unchecked capture copy is unknown, not the us
   assert.equal(clipboardChangedSince({then:7,now:7}),false);
   assert.equal(clipboardChangedSince({then:7,now:8,own:8}),false,'an earlier capture\'s copy');
   assert.equal(clipboardChangedSince({then:7,now:9,own:8}),true);
-  assert.equal(clipboardChangedSince({then:7,now:8,unverified:true}),null);
+  assert.equal(clipboardChangedSince({then:7,now:8,own:null}),null);
   assert.equal(clipboardChangedSince({then:null,now:8}),null);
   assert.equal(clipboardChangedSince({then:7,now:null}),null);
 });

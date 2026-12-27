@@ -992,38 +992,25 @@ final class Line: ObservableObject {
             return nil
         }
         if notice == nil { notice = earlierNotice }
-        if copiesThis { copyCapture(id, unlessChangedFrom: changeCountAtArrival, failure: L("The new screenshot was not copied")) }
+        if copiesThis { copyCapture(id, unlessChangedFrom: changeCountAtArrival) }
         return id
     }
 
     /// The general pasteboard's change count; tests replace it.
     var pasteboardChangeCount: () -> Int = { NSPasteboard.general.changeCount }
-    private var lastCaptureCopy: (id: UUID, changeCount: Int)?
-
-    /// A crop or markup saved on the capture that was just copied replaces
-    /// that copy with the edited image, as long as nothing else was copied
-    /// since. Called once the saved image is back on the line; a capture that
-    /// has left the line in the meantime is simply forgotten.
-    func recopyEditedCapture(_ id: UUID) {
-        guard copiesNewCaptures, let last = lastCaptureCopy, last.id == id,
-              pasteboardChangeCount() == last.changeCount else { return }
-        guard items.contains(where: { $0.id == id && !$0.falling }) else { lastCaptureCopy = nil; return }
-        copyCapture(id, unlessChangedFrom: last.changeCount, failure: L("The edited screenshot was not copied"))
-    }
 
     /// A capture arriving in the background leaves an open edit alone: it is
     /// never the card being edited, so nothing needs saving first.
     /// Copies the capture only while the pasteboard is unchanged since
-    /// `expected`, checked right before the write, and records the change
-    /// count of that write as the capture's own.
-    private func copyCapture(_ id: UUID, unlessChangedFrom expected: Int, failure: String) {
+    /// `expected`, checked right before the write.
+    private func copyCapture(_ id: UUID, unlessChangedFrom expected: Int) {
         let images = items.filter { $0.id == id && !$0.falling }
         let result: ClipboardTransfer.GuardedWrite
         if images.isEmpty { result = .failed }
         else if let copyImageOverride {
             if pasteboardChangeCount() != expected { result = .changedMeanwhile }
             else {
-                do { try images.forEach { try copyImageOverride($0.url) }; result = .written(changeCount: pasteboardChangeCount()) }
+                do { try images.forEach { try copyImageOverride($0.url) }; result = .written }
                 catch { result = .failed }
             }
         } else {
@@ -1031,13 +1018,12 @@ final class Line: ObservableObject {
             catch { result = .failed }
         }
         switch result {
-        case let .written(changeCount):
-            recordCopy(images); lastCaptureCopy = (id, changeCount)
+        case .written:
+            recordCopy(images)
         case .changedMeanwhile:
             break // Something copied since then stays on the clipboard.
         case .failed:
-            // An earlier capture's copy may still be on the clipboard; keep its
-            // record, since the change count already guards against later copies.
+            let failure = L("The new screenshot was not copied")
             notice = failure; onCaptureNotCopied(failure)
         }
     }
@@ -1109,8 +1095,8 @@ final class Line: ObservableObject {
         copyItems(items.filter { $0.id == id && !$0.falling })
     }
 
-    @discardableResult func copyItems(_ images: [Pegged], to pasteboard: NSPasteboard? = nil, savingEdits: Bool = true) -> Bool {
-        guard !savingEdits || onFlushPreview() else { return false }
+    @discardableResult func copyItems(_ images: [Pegged], to pasteboard: NSPasteboard? = nil) -> Bool {
+        guard onFlushPreview() else { return false }
         let images = library == nil ? images : images.compactMap { snapshot in items.first { $0.id == snapshot.id && !$0.falling } }
         guard !images.isEmpty else { return false }
         if let copyImageOverride, pasteboard == nil {

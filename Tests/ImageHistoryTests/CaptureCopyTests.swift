@@ -177,7 +177,7 @@ import XCTest
         XCTAssertEqual(copied.count, 1)
     }
 
-    func testGuardedWriteLeavesALaterCopyAndReportsItsOwnChangeCount() throws {
+    func testGuardedWriteLeavesALaterCopy() throws {
         let board = NSPasteboard(name: .init("capture-copy-guard-\(UUID())")); defer { board.releaseGlobally() }
         board.clearContents(); board.setString("before", forType: .string)
         let expected = board.changeCount
@@ -185,11 +185,8 @@ import XCTest
         XCTAssertEqual(ClipboardTransfer.write(ClipboardTransfer.textItems(["capture"]), to: board, unlessChangedFrom: expected), .changedMeanwhile)
         XCTAssertEqual(board.string(forType: .string), "copied by another app", "The later copy is not cleared")
         let current = board.changeCount
-        guard case let .written(changeCount) = ClipboardTransfer.write(ClipboardTransfer.textItems(["capture"]), to: board, unlessChangedFrom: current) else {
-            return XCTFail("An unchanged pasteboard takes the write")
-        }
+        XCTAssertEqual(ClipboardTransfer.write(ClipboardTransfer.textItems(["capture"]), to: board, unlessChangedFrom: current), .written)
         XCTAssertEqual(board.string(forType: .string), "capture")
-        XCTAssertEqual(changeCount, board.changeCount, "The recorded count is the write's own")
     }
 
     func testNewCaptureLeavesAnOpenEditAlone() throws {
@@ -206,52 +203,6 @@ import XCTest
         XCTAssertEqual(copied.count, 1, "The new card is copied")
         XCTAssertEqual(saves, 0, "A capture arriving in the background does not apply or save the open edit")
         XCTAssertEqual(reported, 0)
-    }
-
-    func testEditedCaptureReplacesItsCopyOnlyWhileThatCopyIsOnTheClipboard() throws {
-        let f = try SyntheticFixture(); defer { f.cleanup() }
-        struct WriteFailed: Error {}
-        var copied: [URL] = [], fails = false, reports: [String] = []
-        let line = Line(defaults: f.defaults, inbox: f.inbox, now: { f.date }, breeze: false,
-            moveToTrash: fixtureTrash(f.folder), copyImage: { if fails { throw WriteFailed() }; copied.append($0) }, copyText: { _ in })
-        line.copiesNewCaptures = true
-        line.onCaptureNotCopied = { reports.append($0) }
-        var changeCount = 5
-        line.pasteboardChangeCount = { changeCount }
-        let id = try XCTUnwrap(line.hangCapture(try f.image()))
-        let other = try XCTUnwrap(line.hang(try f.image()))
-        XCTAssertEqual(copied.count, 1)
-        line.recopyEditedCapture(id)
-        XCTAssertEqual(copied.count, 2, "A crop saved while the capture's copy is on the clipboard copies the edited image")
-        line.recopyEditedCapture(other)
-        XCTAssertEqual(copied.count, 2, "Only the capture that was copied")
-        changeCount = 6 // something else was copied
-        line.recopyEditedCapture(id)
-        XCTAssertEqual(copied.count, 2, "A later copy stays on the clipboard")
-        XCTAssertNil(line.notice)
-
-        let edited = try XCTUnwrap(line.hangCapture(try f.image()))
-        fails = true
-        line.recopyEditedCapture(edited)
-        XCTAssertEqual(line.notice, L("The edited screenshot was not copied"), "The unedited copy is still on the clipboard")
-        XCTAssertEqual(reports, [L("The edited screenshot was not copied")])
-
-        fails = false
-        line.notice = nil
-        let kept = try XCTUnwrap(line.hangCapture(try f.image()))
-        fails = true
-        XCTAssertNotNil(line.hangCapture(try f.image()), "A later capture whose copy fails")
-        fails = false
-        let before = copied.count
-        line.recopyEditedCapture(kept)
-        XCTAssertEqual(copied.count, before + 1, "The earlier capture's copy is still on the clipboard, so its edit is copied")
-
-        let removed = try XCTUnwrap(line.hangCapture(try f.image()))
-        line.notice = nil
-        line.drop(removed, quietly: true)
-        line.recopyEditedCapture(removed)
-        XCTAssertNil(line.notice, "A capture that left the line is not reported as a failed copy")
-        XCTAssertEqual(reports.count, 2, "Only the edit and the later capture reported a failed copy")
     }
 
     func testSettingSurvivesRestart() throws {

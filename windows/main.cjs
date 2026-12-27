@@ -23,7 +23,7 @@ const {MediaJobs,MAXIMUM_VIDEO_BYTES}=require('./lib/media.cjs');
 const {copyFiles,cancelFileCopies}=require('./lib/native-files.cjs');
 const {exportCopies}=require('./lib/export-copies.cjs');
 const {decodeTextFile}=require('./lib/text-file.cjs');
-const {captureOrder,clipboardChangedSince,copiesNewCapture,copyNewCapture,ownCopySequence,recopyEditedCapture,PASTE_SETTLE_MS}=require('./lib/capture-copy.cjs');
+const {captureOrder,clipboardChangedSince,copiesNewCapture,copyNewCapture,ownCopySequence,PASTE_SETTLE_MS}=require('./lib/capture-copy.cjs');
 const {FolderWatchers}=require('./lib/folder-watchers.cjs');
 const native = require('./lib/native.cjs');
 const {PasteTargetTracker}=require('./lib/paste-target.cjs');
@@ -235,20 +235,17 @@ async function enrich(id,{refresh=false}={}) {
   }catch(error){if(refresh&&current())throw new Error('Link preview could not be refreshed: '+error.message);}
   finally{if(pending.get(id)===generation)pending.delete(id);}
 }
-// Every clipboard write by the app is counted as it starts, so a card copied right
-// after a capture is never recorded as that capture's copy, and a write that
-// succeeds forgets the last capture copy. A write that fails leaves the record.
-// Copies the user starts are also counted on their own: one that starts after a
-// capture arrived wins over it, even if it then fails, which its own error reports.
-let appClipboardWrites=0,userClipboardWrites=0;
+// Copies the user starts are counted: one that starts after a capture arrived wins
+// over it, even if it then fails, which its own error reports.
+let userClipboardWrites=0;
 async function writeClipboard(selected,{capture=false}={}){
-  appClipboardWrites++;if(!capture)userClipboardWrites++;
+  if(!capture)userClipboardWrites++;
   const trashed=new Map(selected.map(item=>[item,item.trashedAt??null]));
-  await writeClipboardItems(selected);
+  await writeClipboardItems(selected);if(!capture)ownCaptureSequence=0;
   // The items are on the clipboard now, so a failed read-back does not fail the copy.
   try{ownFingerprint=(await clipboardContent())?.fingerprint||'';}catch(error){ownFingerprint='';console.warn('Clipboard read-back error:',error?.message||error);}
   // An item moved to Trash meanwhile keeps its record, so that move can still be undone.
-  markCopied(selected.filter(item=>(item.trashedAt??null)===trashed.get(item)));lastCaptureCopy=null;
+  markCopied(selected.filter(item=>(item.trashedAt??null)===trashed.get(item)));
 }
 // The clipboard already holds the items when the copy history is saved, so a failed
 // save is logged instead of turning a done copy into a failed one.
@@ -274,18 +271,18 @@ async function captureNotCopied(text){if(!desiredVisible)await show('shelves',nu
 // clipboard even when its shelves take longer than that to open.
 // The settle time runs on a monotonic clock, so moving the system clock cannot stretch it.
 function pastingNow(){return pastePromise!==null||performance.now()<pasteSettlesAt;}
-const captureTurns=captureOrder();let ownCaptureSequence=null,lastCaptureCopy=null;
+const captureTurns=captureOrder();
+// The sequence of the last capture copy: 0 for none, null when it could not be checked.
+let ownCaptureSequence=0;
 const clipboardSequenceNow=()=>Promise.resolve().then(()=>native.clipboardSequence()).catch(()=>null);
 // Taken when a capture arrives: whether a paste is in progress, its turn, the
 // user's copies so far and the clipboard sequence, so a copy the user makes while
 // its shelves open is kept.
 function captureArrival(item){return{pasting:pastingNow(),turn:captureTurns.arrive(),userWrites:userClipboardWrites,sequence:copiesNewCapture(store.data.settings,item,store.data.items)?clipboardSequenceNow():Promise.resolve(null)};}
 async function writeCaptureCopy(items){
-  const writes=appClipboardWrites;await writeClipboard(items,{capture:true});
+  const writes=userClipboardWrites;await writeClipboard(items,{capture:true});
   const sequence=await ownCopySequence({clipboard,sequence:clipboardSequenceNow,marker:copyMarker});
-  if(sequence===false||appClipboardWrites!==writes+1)return;
-  // A null sequence records a copy that could not be checked, so an edit to it is reported.
-  ownCaptureSequence=sequence;lastCaptureCopy={id:items[0].id,sequence};
+  if(sequence!==false&&userClipboardWrites===writes)ownCaptureSequence=sequence;
 }
 function copyCapture(item,arrival){return copyNewCapture({settings:()=>store.data.settings,item,items:store.data.items,
   write:writeCaptureCopy,
@@ -293,20 +290,8 @@ function copyCapture(item,arrival){return copyNewCapture({settings:()=>store.dat
   clipboardChanged:async()=>{const [then,now]=await Promise.all([arrival.sequence,clipboardSequenceNow()]);
     // Read after the wait and right before the write: a card copied meanwhile wins.
     if(arrival.userWrites!==userClipboardWrites)return true;
-    return clipboardChangedSince({then,now,own:ownCaptureSequence,unverified:lastCaptureCopy?.sequence===null});}})
+    return clipboardChangedSince({then,now,own:ownCaptureSequence});}})
   .catch(error=>{console.warn('New capture copy error:',error?.message||error);return false;});}
-// Saving a crop or markup on the capture that was just copied copies the edited image.
-async function recopyEdited(id){
-  // Checked when its turn comes, behind the capture's own copy if that is still
-  // writing, and after any earlier re-copy that moved the record on.
-  await captureTurns.serialize(async()=>{
-    const item=store.data.items.find(entry=>entry.id===id),last=lastCaptureCopy;if(!item||last?.id!==id)return false;
-    // A copy or direct paste that starts while the sequence is read wins.
-    const writes=appClipboardWrites,current=await clipboardSequenceNow();
-    if(lastCaptureCopy!==last||appClipboardWrites!==writes||pastingNow())return false;
-    return recopyEditedCapture({settings:store.data.settings,item,items:store.data.items,last,current,write:writeCaptureCopy,failed:text=>{void captureNotCopied(text);}});
-  });
-}
 async function copy(payload,paste=false) {
   if(pastePromise)return pastePromise;
   const selected=store.selected(ids(payload.ids));
@@ -455,7 +440,7 @@ async function command(action,payload={}) {
   message='';let result;
   if(action==='beginShortcutRecording')startShortcutRecording(payload.token);
   else if(action==='endShortcutRecording'){if(typeof payload.token==='string')finishShortcutRecording(payload.token);}
-  else if(modelActions.has(action)){if(action==='saveImage'){if(typeof payload.dataUrl!=='string'||payload.dataUrl.length>90_000_000||!/^data:image\/png;base64,/i.test(payload.dataUrl))throw new Error('Invalid edited image');const comma=payload.dataUrl.indexOf(',');if(!withinPixelLimit(Buffer.from(payload.dataUrl.slice(comma+1,comma+1+65536),'base64'),80_000_000))throw new Error('Invalid edited image');const decoded=nativeImage.createFromDataURL(payload.dataUrl);if(decoded.isEmpty()||decoded.getSize().width*decoded.getSize().height>80_000_000)throw new Error('Invalid edited image');}result=store.modify(action,payload);if(action==='saveImage'){queueOCR(payload.id);await recopyEdited(payload.id).catch(error=>console.warn('Edited capture copy error:',error?.message||error));}if(['saveImage','remove','delete','emptyTrash','trash','trashUndoably','undoTrash','restore','undo','cleanup','clearUnsavedHistory'].includes(action))refreshImageSearch();if(action==='remove'||action==='trash'||action==='trashUndoably'||action==='delete'||action==='emptyTrash'||action==='clearUnsavedHistory')viewEvent={removedIds:['clearUnsavedHistory','emptyTrash','trash','trashUndoably'].includes(action)||action==='delete'&&Array.isArray(result?.ids)?result.ids:payload.ids||[payload.id],serial:crypto.randomUUID()};}
+  else if(modelActions.has(action)){if(action==='saveImage'){if(typeof payload.dataUrl!=='string'||payload.dataUrl.length>90_000_000||!/^data:image\/png;base64,/i.test(payload.dataUrl))throw new Error('Invalid edited image');const comma=payload.dataUrl.indexOf(',');if(!withinPixelLimit(Buffer.from(payload.dataUrl.slice(comma+1,comma+1+65536),'base64'),80_000_000))throw new Error('Invalid edited image');const decoded=nativeImage.createFromDataURL(payload.dataUrl);if(decoded.isEmpty()||decoded.getSize().width*decoded.getSize().height>80_000_000)throw new Error('Invalid edited image');}result=store.modify(action,payload);if(action==='saveImage')queueOCR(payload.id);if(['saveImage','remove','delete','emptyTrash','trash','trashUndoably','undoTrash','restore','undo','cleanup','clearUnsavedHistory'].includes(action))refreshImageSearch();if(action==='remove'||action==='trash'||action==='trashUndoably'||action==='delete'||action==='emptyTrash'||action==='clearUnsavedHistory')viewEvent={removedIds:['clearUnsavedHistory','emptyTrash','trash','trashUndoably'].includes(action)||action==='delete'&&Array.isArray(result?.ids)?result.ids:payload.ids||[payload.id],serial:crypto.randomUUID()};}
   else if(action==='show'||action==='search')await show('shelves',action==='search'?{search:true}:null);
   else if(action==='hide'){if(pastePromise){pasteGeneration++;cancelNativePaste();}await hide();}
   else if(action==='library'||action==='settings')await show(action);

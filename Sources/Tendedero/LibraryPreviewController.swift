@@ -126,9 +126,6 @@ import Combine
         }
         return true
     }
-    /// Runs after a crop or markup is saved, so a capture copied automatically
-    /// can be copied again as edited.
-    var onMarkupSaved: (UUID) -> Void = { _ in }
     private func wireImageMarkup(_ preview: ImagePreview, id: UUID) {
         guard let record = try? model.store.item(id), let source = record.markupSourceURL else { return }
         preview.configureMarkup(document: record.imageMarkup ?? ImageMarkupDocument(), sourceURL: source)
@@ -137,7 +134,6 @@ import Combine
             do {
                 let saved = try self.model.store.saveImageMarkup(id, document: document)
                 if let source = saved.markupSourceURL, let rendered = saved.fileURL { preview.updateMarkupSource(source, renderedURL: rendered) }
-                self.onMarkupSaved(id)
                 return true
             } catch { self.model.store.notice = error.localizedDescription; return false }
         }

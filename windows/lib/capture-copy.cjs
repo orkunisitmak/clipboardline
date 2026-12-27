@@ -48,21 +48,6 @@ async function copyNewCapture({settings,item,items,write,pasting=false,clipboard
   if(outcome==='failed')await failed('The new screenshot was not copied');
   return outcome==='copied';
 }
-// A capture opens in the crop editor and is copied before it is cropped. When an
-// edit to the last copied capture is saved while that copy is still on the
-// clipboard (same sequence), the edited image replaces it. Anything copied
-// since, a turned-off setting or a removed item leaves the clipboard alone.
-async function recopyEditedCapture({settings,item,items,last,current,write,warn=console.warn,failed=()=>{}}){
-  // A capture taken off the shelf (kept in the Library) is forgotten, like one in Trash.
-  if(!copiesNewCapture(settings,item,items)||item.hiddenFromShelf||!last||last.id!==item.id)return false;
-  // The unedited copy may still be on the clipboard, but that cannot be checked:
-  // nothing is written, and the user hears that the edit did not reach it.
-  if(!Number.isInteger(last.sequence)||!Number.isInteger(current)){await failed('The edited screenshot was not copied');return false;}
-  if(current!==last.sequence)return false;
-  try{await write([item]);return true;}
-  // The unedited copy is still on the clipboard, so the notice says which one failed.
-  catch(error){warn('Edited capture copy error:',error?.message||error);await failed('The edited screenshot was not copied');return false;}
-}
 // The sequence of the app's own copy, read only while the clipboard still carries
 // the app's marker, so a copy the user makes during the read-back is not taken for
 // the app's own. false means something else is on the clipboard by now; null means
@@ -79,11 +64,11 @@ async function ownCopySequence({clipboard,sequence,marker}){
   }catch{return null;}
 }
 // Whether the clipboard changed after a capture arrived, other than by an earlier
-// capture's copy (`own`). When that earlier copy could not be checked, a changed
-// sequence may be its own, so the answer is null: unknown.
-function clipboardChangedSince({then,now,own=null,unverified=false}){
+// capture's copy (`own`). A null `own` is an earlier copy that could not be checked:
+// a changed sequence may be its own, so the answer is null as well.
+function clipboardChangedSince({then,now,own=0}){
   if(!Number.isInteger(then)||!Number.isInteger(now))return null;
   if(now===then||now===own)return false;
-  return unverified?null:true;
+  return own===null?null:true;
 }
-module.exports={ownCopySequence,clipboardChangedSince,captureOrder,copiesNewCapture,copyNewCapture,recopyEditedCapture,PASTE_SETTLE_MS};
+module.exports={ownCopySequence,clipboardChangedSince,captureOrder,copiesNewCapture,copyNewCapture,PASTE_SETTLE_MS};
