@@ -56,3 +56,16 @@ test('a pending import survives a reconfigure while its folder stays watched and
  assert.equal(imported.length,1);assert.deepEqual(notices,[]);
  watchers.close();watchers.changed(folder,'late.png');await sleep(400);assert.equal(imported.length,1);assert.equal(watchers.timers.size,0);
 }));
+
+// Windows reports a read (last-access update) or an attribute change as a change event. Replay that event
+// directly so the check does not depend on whether this machine updates last-access times.
+test('an event that leaves an imported file unchanged does not import it again, and a rewrite does',()=>fixture(async({folder,store,notices,imported,watchers})=>{
+ const file=path.join(folder,'shot.png');watchers.configure([folder]);fs.writeFileSync(file,png);
+ await until(()=>imported.length);await sleep(300);assert.equal(imported.length,1);
+ fs.readFileSync(file);watchers.changed(folder,'shot.png');await sleep(400);
+ assert.equal(imported.length,1);assert.deepEqual(notices,[]);
+ fs.writeFileSync(file,Buffer.concat([png,Buffer.from('rewritten')]));
+ await until(()=>imported.length===2);assert.deepEqual(notices,[]);
+ fs.unlinkSync(file);await sleep(400);fs.writeFileSync(file,png);
+ await until(()=>imported.length===3);assert.deepEqual(notices,[]);assert.equal(store.data.items.length,2);
+}));

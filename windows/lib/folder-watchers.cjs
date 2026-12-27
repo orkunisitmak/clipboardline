@@ -35,12 +35,27 @@ class FolderWatchers{
       }catch(error){console.warn('Watch folder configure error:',error?.message||error);}
     }
   }
+  // Windows also reports a change when a file is only read, because its
+  // last-access time updates (our own import reads it), or when a sync client
+  // or indexer touches its attributes. The size and write time of each file
+  // handed to an import are remembered, so such an event does not import the
+  // same file again; a real rewrite changes them and imports the new content.
+  versions=new Map();
+  version(file){try{const info=this.stat(file);return info.isFile()?info.size+':'+info.mtimeMs:null;}catch{return null;}}
   changed(folder,name){
     const key=folderKey(folder);
     // An event already queued for a watcher that has since been closed arms nothing.
     if(!this.folders.has(key)||!name||!WATCHED_MEDIA.test(String(name)))return;
     const file=path.join(folder,path.basename(String(name)));clearTimeout(this.timers.get(file)?.timer);
     this.timers.set(file,{key,timer:setTimeout(()=>{this.timers.delete(file);
+      const version=this.version(file);
+      // A removed file is forgotten, so copying the same file back imports it.
+      if(!version)this.versions.delete(file);
+      else{
+        if(this.versions.get(file)===version)return;
+        this.versions.delete(file);this.versions.set(file,version);
+        if(this.versions.size>1000)this.versions.delete(this.versions.keys().next().value);
+      }
       Promise.resolve().then(()=>this.importFile(file)).then(record=>this.imported(record),error=>this.failed(file,error));
     },this.delay)});
   }
