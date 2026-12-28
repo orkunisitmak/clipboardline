@@ -173,6 +173,7 @@ public static class ClipBoardLineNative {
   public static string FocusPolicySelfTest() {
     if(!IA2Editable(4,8)||IA2Editable(4|0x40,8)||IA2Editable(4|0x20000000,8)||IA2Editable(4|1,8)||IA2Editable(4,8|4)||IA2Editable(0,8)||IA2Editable(4,0))throw new InvalidOperationException("IA2 focus policy regression");
     if(!MayResolveLegacy(false,true,false,false)||MayResolveLegacy(true,true,false,false)||MayResolveLegacy(false,false,false,false)||MayResolveLegacy(false,true,true,false)||MayResolveLegacy(false,true,false,true))throw new InvalidOperationException("Known UIA rejection was overridden");
+    if(ShouldPollFocus(false,IntPtr.Zero,0,IntPtr.Zero,0)||!ShouldPollFocus(false,IntPtr.Zero,0,new IntPtr(10),100)||ShouldPollFocus(true,new IntPtr(10),100,new IntPtr(10),100)||!ShouldPollFocus(true,new IntPtr(10),100,new IntPtr(11),100)||!ShouldPollFocus(true,new IntPtr(10),100,new IntPtr(10),101)||ShouldPollFocus(true,new IntPtr(10),100,IntPtr.Zero,0))throw new InvalidOperationException("Monitor focus poll gating regression");
     return "{\"ok\":true,\"passed\":12,\"capturePassed\":"+CapturePolicyChecks()+"}";
   }
   private static FocusSample ResolveMSAA(IntPtr window,uint owner,out string diagnostic) {
@@ -229,6 +230,9 @@ public static class ClipBoardLineNative {
   }
   private static readonly object outputLock = new object();
   private static string lastFocus;
+  private static bool hasPolledFocus;
+  private static IntPtr lastPolledWindow = IntPtr.Zero;
+  private static uint lastPolledOwner;
   private static AutomationFocusChangedEventHandler focusHandler;
   public static string FocusSnapshot() { var value=DescribeFocus(AutomationElement.FocusedElement,false);return value==null?null:value.Json; }
   public static string FocusDiagnostics() {
@@ -281,7 +285,19 @@ public static class ClipBoardLineNative {
     };
     Automation.AddAutomationFocusChangedEventHandler(focusHandler);
   }
+  public static bool ShouldPollFocus(bool hasPolled, IntPtr lastWindow, uint lastOwner, IntPtr currentWindow, uint currentOwner) {
+    return currentWindow != IntPtr.Zero && (!hasPolled || currentWindow != lastWindow || currentOwner != lastOwner);
+  }
   public static void EmitCurrentFocus() { try { EmitFocus(FocusSnapshot()); } catch(Exception) {} }
+  public static void EmitCurrentFocusIfChanged() {
+    var window=GetForegroundWindow(); uint owner=0; if(window!=IntPtr.Zero)GetWindowThreadProcessId(window,out owner);
+    bool shouldPoll;
+    lock(outputLock) {
+      shouldPoll=ShouldPollFocus(hasPolledFocus,lastPolledWindow,lastPolledOwner,window,owner);
+      if(shouldPoll) { hasPolledFocus=true;lastPolledWindow=window;lastPolledOwner=owner; }
+    }
+    if(shouldPoll)EmitCurrentFocus();
+  }
   public static void EmitSequence(uint sequence) { lock(outputLock) { Console.Out.WriteLine("{\"sequence\":"+sequence+"}");Console.Out.Flush(); } }
   public static void EmitReady() { lock(outputLock) { Console.Out.WriteLine("{\"ready\":true}");Console.Out.Flush(); } }
   public static void ObserveSequenceQueries() {
@@ -369,7 +385,7 @@ try {
     while ($true) {
       $sequence = [ClipBoardLineNative]::GetClipboardSequenceNumber()
       if ($sequence -ne $last) { [ClipBoardLineNative]::EmitSequence($sequence); $last=$sequence }
-      [ClipBoardLineNative]::EmitCurrentFocus()
+      [ClipBoardLineNative]::EmitCurrentFocusIfChanged()
       Start-Sleep -Milliseconds 250
     }
   } elseif ($Mode -eq 'FocusPolicySelfTest') {
