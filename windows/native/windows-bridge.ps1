@@ -178,6 +178,10 @@ public static class ClipBoardLineNative {
     var polledSample=Snapshot(new IntPtr(10),100,"editor",true,false);
     if(!SnapshotMatchesTarget(polledSample,new IntPtr(10),100)||SnapshotMatchesTarget(null,new IntPtr(10),100)||SnapshotMatchesTarget(polledSample,new IntPtr(11),100)||SnapshotMatchesTarget(polledSample,new IntPtr(10),101))throw new InvalidOperationException("Monitor focus snapshot target regression");
     if(!CanEmitPolledSnapshot(polledSample,new IntPtr(10),100,5,5)||CanEmitPolledSnapshot(polledSample,new IntPtr(10),100,5,6)||!CanEmitPolledSnapshot(polledSample,new IntPtr(10),100,6,6)||CanEmitPolledSnapshot(polledSample,new IntPtr(11),100,5,5)||CanEmitPolledSnapshot(polledSample,new IntPtr(10),101,5,5)||CanEmitPolledSnapshot(null,new IntPtr(10),100,5,5))throw new InvalidOperationException("Monitor focus event generation regression");
+    if(!CanEmitEventSnapshot(polledSample,new IntPtr(10),100)||CanEmitEventSnapshot(polledSample,new IntPtr(11),100)||CanEmitEventSnapshot(polledSample,new IntPtr(10),101)||CanEmitEventSnapshot(polledSample,IntPtr.Zero,0)||CanEmitEventSnapshot(null,new IntPtr(10),100))throw new InvalidOperationException("Monitor focus stale event target regression");
+    var loadingSample=Snapshot(new IntPtr(10),100,"",false,false,true);
+    var nonEditableSample=Snapshot(new IntPtr(10),100,"readonly",false,false,false);
+    if(PollCompleted(loadingSample)||!PollCompleted(nonEditableSample)||!PollCompleted(polledSample)||PollCompleted(null))throw new InvalidOperationException("Monitor focus loading retry regression");
     return "{\"ok\":true,\"passed\":12,\"capturePassed\":"+CapturePolicyChecks()+"}";
   }
   private static FocusSample ResolveMSAA(IntPtr window,uint owner,out string diagnostic) {
@@ -294,13 +298,18 @@ public static class ClipBoardLineNative {
     if(snapshot==null)return;
     lock(outputLock) { EmitFocusLocked(snapshot); }
   }
-  private static void EmitEventFocus(string snapshot) {
-    if(snapshot==null)return;
-    lock(outputLock) { focusEventGeneration++;EmitFocusLocked(snapshot); }
+  private static void EmitEventFocus(FocusSample value) {
+    if(value==null)return;
+    lock(outputLock) {
+      var currentWindow=GetForegroundWindow(); uint currentOwner=0;
+      if(currentWindow!=IntPtr.Zero)GetWindowThreadProcessId(currentWindow,out currentOwner);
+      if(!CanEmitEventSnapshot(value,currentWindow,currentOwner))return;
+      focusEventGeneration++;EmitFocusLocked(value.Json);
+    }
   }
   public static void ObserveFocus() {
     focusHandler=delegate(object sender,AutomationFocusChangedEventArgs args) {
-      try { var value=DescribeFocus(sender as AutomationElement,true);EmitEventFocus(value==null?null:value.Json); } catch(Exception) {}
+      try { EmitEventFocus(DescribeFocus(sender as AutomationElement,true)); } catch(Exception) {}
     };
     Automation.AddAutomationFocusChangedEventHandler(focusHandler);
   }
@@ -317,6 +326,12 @@ public static class ClipBoardLineNative {
   }
   private static bool SnapshotMatchesTarget(FocusSample snapshot, IntPtr expectedWindow, uint expectedOwner) {
     return snapshot != null && snapshot.Window == expectedWindow && snapshot.Owner == expectedOwner;
+  }
+  private static bool CanEmitEventSnapshot(FocusSample snapshot, IntPtr currentWindow, uint currentOwner) {
+    return currentWindow != IntPtr.Zero && SnapshotMatchesTarget(snapshot, currentWindow, currentOwner);
+  }
+  private static bool PollCompleted(FocusSample snapshot) {
+    return snapshot != null && !snapshot.Loading;
   }
   private static bool CanEmitPolledSnapshot(FocusSample snapshot, IntPtr expectedWindow, uint expectedOwner, long expectedGeneration, long currentGeneration) {
     return currentGeneration == expectedGeneration && SnapshotMatchesTarget(snapshot, expectedWindow, expectedOwner);
@@ -336,7 +351,7 @@ public static class ClipBoardLineNative {
       lock(outputLock) {
         if(!CanEmitPolledSnapshot(value,expectedWindow,expectedOwner,expectedGeneration,focusEventGeneration))return false;
         EmitFocusLocked(value.Json);
-        return true;
+        return PollCompleted(value);
       }
     } catch(Exception) { return false; }
   }
