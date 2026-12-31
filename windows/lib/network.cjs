@@ -129,16 +129,30 @@ function* tags(html, opening, limit, quoted = false) {
     if (end >= 0) { yield [start, end]; pattern.lastIndex = end + 1; }
   }
 }
-const metaTag = '<meta\\b', metaLimit = 4096;
-// The first <title> whose </title> follows within 2000 characters. As in withoutNonMetadata, the name ends only at
-// ASCII whitespace, '/' or '>', so <title-widget> is an ordinary element. Each title tag reuses the </title> found
-// last while it is still ahead, so a page of title tags that are never closed costs one pass, not one per tag.
+const metaTag = '<meta\\b', metaLimit = 4096, titleLimit = 8192;
+// macOS counts Unicode scalars, not UTF-16 code units; a scalar beyond the BMP takes two units here.
+function titleLengthAtMost(html, start, end, limit) {
+  const units = end - start;
+  if (units <= limit) return true;
+  if (units > limit * 2) return false;
+  let scalars = 0;
+  for (let index = start; index < end; index++) {
+    if (++scalars > limit) return false;
+    const code = html.charCodeAt(index);
+    if (code >= 0xd800 && code <= 0xdbff) { const next = html.charCodeAt(index + 1); if (next >= 0xdc00 && next <= 0xdfff) index++; }
+  }
+  return true;
+}
+// The first <title> whose closing tag (with optional whitespace before '>', as on macOS) follows within 8192 scalars.
+// As in withoutNonMetadata, the name ends only at ASCII whitespace, '/' or '>', so <title-widget> is an ordinary
+// element. Each title tag reuses the </title> found last while it is still ahead, so a page of title tags that are
+// never closed costs one pass, not one per tag.
 function titleText(html) {
-  const ending = /<\/title>/gi; let end = -1;
+  const ending = /<\/title[\p{White_Space}]*>/giu; let end = -1;
   for (const [, close] of tags(html, '<title(?=[\\t\\n\\f\\r />])', Infinity, true)) {
     if (end <= close) { ending.lastIndex = close + 1; end = ending.exec(html)?.index ?? -1; }
     if (end < 0) return '';
-    if (end - close - 1 <= 2000) return html.slice(close + 1, end);
+    if (titleLengthAtMost(html, close + 1, end, titleLimit)) return html.slice(close + 1, end);
   }
   return '';
 }

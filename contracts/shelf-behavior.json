@@ -132,6 +132,12 @@
         "windows": "titleText in lib/network.cjs matches <title(?=[\\t\\n\\f\\r />]); link-metadata-embed.test.cjs 'a custom element that starts with title is not the page title' covers it."
       },
       {
+        "id": "link-title-closing-whitespace",
+        "behavior": "A link preview reads the text of a title element whose closing tag has whitespace before '>', such as <title>Hello</title >, and accepts a title of up to 8192 Unicode scalars before trying a later title or falling back to the host name.",
+        "macos": "HTMLText.titleText in PublicLinkNetwork.swift finds the closing tag with closing(\"title\"), which allows whitespace before '>', and counts Unicode scalars up to 8192; PublicLinkNetworkTests.testTagsAfterUnclosedOrOversizedTagsAreStillRead covers </title > and an oversized title.",
+        "windows": "titleText in lib/network.cjs reads </title with optional White_Space before '>' and counts Unicode scalars up to 8192; link-metadata-embed.test.cjs covers both."
+      },
+      {
         "id": "link-preview-unclosed-blocks",
         "behavior": "A link preview reads the page the way a browser parses it: the title and image never come from inside a comment or a script, style or textarea element, and one that is never closed hides the rest of the page. <!--> and <!---> are empty comments, and a comment ends at --> or --!>. Only the exact names open these elements, so a custom element such as <script-widget> hides nothing, and a marker inside a meta tag's attribute value, or inside any tag's quoted attribute value, starts nothing. A quoted > inside a script, style or textarea start tag does not end it. A script, style or textarea tag without its closing > also hides nothing.",
         "macos": "PublicLinkHTMLMetadata drops comments and script, style and textarea elements, unclosed ones to the end of the page; PublicLinkPolicyTests.testUnclosedBlocksHideTheRestOfThePage, testCustomElementsNamedLikeRawTextStartNothing, testMarkersInsideMetaAttributesStartNothing, testMarkersInsideQuotedAttributesOfAnyTagStartNothing and testQuotedGreaterThanInABlockStartTagDoesNotEndIt cover it.",

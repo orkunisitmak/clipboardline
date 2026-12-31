@@ -130,9 +130,21 @@ test('unclosed tags at the 512 KiB fetch ceiling parse in linear time',async()=>
  }
 });
 
+test('a title closing tag allows whitespace and the title length counts 8192 Unicode scalars like macOS',async()=>{
+ const page=html=>linkMetadata('https://example.com/a',async()=>({bytes:Buffer.from(html),url:'https://example.com/a',type:'text/html'}));
+ for(const close of ['</title >','</TITLE\t>','</title\n>','</title\u00a0>'])assert.equal((await page('<title>Hello'+close)).title,'Hello',JSON.stringify(close));
+ assert.equal((await page('<title x <TITLE >Second</title >')).title,'Second');
+ assert.equal((await page('<title>'+'a'.repeat(2001)+'</title>')).title,'a'.repeat(500));
+ assert.equal((await page('<title>'+'a'.repeat(8192)+'</title>')).title,'a'.repeat(500));
+ assert.equal((await page('<title>'+'a'.repeat(8193)+'</title><title>Short</title>')).title,'Short');
+ const emoji='\u{1F600}';
+ assert.equal((await page('<title>'+emoji.repeat(8192)+'</title>')).title,emoji.repeat(500));
+ assert.equal((await page('<title>'+emoji.repeat(8193)+'</title><title>Short</title>')).title,'Short');
+});
+
 test('titles and meta tags after unclosed or oversized tags are still found',async()=>{
  const read=async html=>linkMetadata('https://example.com/',async()=>({bytes:Buffer.from(html),url:'https://example.com/',type:'text/html'}));
- assert.equal((await read('<title>'+'a'.repeat(2001)+'<title>Real</title>')).title,'Real');
+ assert.equal((await read('<title>'+'a'.repeat(8193)+'<title>Real</title>')).title,'Real');
  assert.equal((await read('<TITLE lang="tr">Büyük</TITLE>')).title,'Büyük');
  assert.equal((await read('<meta '+'x'.repeat(5000)+'<meta property="og:title" content="Inner">')).title,'Inner');
  assert.equal((await read('<meta 1property=og:title content=Digits>')).title,'Digits');
