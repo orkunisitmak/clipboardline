@@ -17,6 +17,8 @@ test('an unreadable image dropped into a watched folder shows the shared failure
  watchers.configure([folder]);fs.writeFileSync(path.join(folder,'broken.png'),'not a png');fs.appendFileSync(path.join(folder,'broken.png'),' still writing');
  await until(()=>notices.length);await sleep(300);
  assert.deepEqual(notices,[IMPORT_FAILED]);assert.deepEqual(imported,[]);assert.equal(store.data.items.length,0);
+ // Reading the file reports a change on Windows; content that cannot import is not tried again.
+ watchers.changed(folder,'broken.png');await sleep(400);assert.deepEqual(notices,[IMPORT_FAILED]);
  const context={window:{}};vm.createContext(context);vm.runInContext(fs.readFileSync(path.join(__dirname,'../locales.js'),'utf8'),context);
  assert.equal(context.window.clipboardLineTranslations.tr[IMPORT_FAILED],'Dosya okunamadı veya güvenli biçimde kaydedilemedi');
 }));
@@ -55,4 +57,33 @@ test('a pending import survives a reconfigure while its folder stays watched and
  watchers.configure([folder]);await until(()=>imported.length);await sleep(400);
  assert.equal(imported.length,1);assert.deepEqual(notices,[]);
  watchers.close();watchers.changed(folder,'late.png');await sleep(400);assert.equal(imported.length,1);assert.equal(watchers.timers.size,0);
+}));
+
+// Windows reports a read (last-access update) or an attribute change as a change event. Replay that event
+// directly so the check does not depend on whether this machine updates last-access times.
+test('an event that leaves an imported file unchanged does not import it again, and a rewrite does',()=>fixture(async({folder,store,notices,imported,watchers})=>{
+ const file=path.join(folder,'shot.png');watchers.configure([folder]);fs.writeFileSync(file,png);
+ await until(()=>imported.length);await sleep(300);assert.equal(imported.length,1);
+ fs.readFileSync(file);watchers.changed(folder,'shot.png');await sleep(400);
+ assert.equal(imported.length,1);assert.deepEqual(notices,[]);
+ fs.writeFileSync(file,Buffer.concat([png,Buffer.from('rewritten')]));
+ await until(()=>imported.length===2);assert.deepEqual(notices,[]);
+ fs.unlinkSync(file);await sleep(400);fs.writeFileSync(file,png);
+ await until(()=>imported.length===3);assert.deepEqual(notices,[]);assert.equal(store.data.items.length,2);
+}));
+
+test('an import that could not open the file is tried again on the next event even when the file is unchanged',()=>fixture(async({folder,notices,imported,watchers})=>{
+ const importFile=watchers.importFile;let busy=true;
+ watchers.importFile=file=>{if(busy){busy=false;throw Object.assign(new Error('EBUSY: resource busy or locked'),{code:'EBUSY',path:file});}return importFile(file);};
+ watchers.configure([folder]);fs.writeFileSync(path.join(folder,'shot.png'),png);
+ await until(()=>notices.length);await sleep(300);assert.deepEqual(notices,[IMPORT_FAILED]);assert.deepEqual(imported,[]);
+ watchers.changed(folder,'shot.png');await until(()=>imported.length);assert.equal(imported.length,1);assert.deepEqual(notices,[IMPORT_FAILED]);
+}));
+
+test('the same file removed and copied back within the debounce is imported again',()=>fixture(async({directory,folder,notices,imported,watchers})=>{
+ // A copy keeps the source's size and write time, and NTFS gives it the old creation time back.
+ const source=path.join(directory,'source.png'),file=path.join(folder,'shot.png');fs.writeFileSync(source,png);
+ watchers.configure([folder]);fs.copyFileSync(source,file);await until(()=>imported.length);await sleep(300);const before=fs.statSync(file);
+ fs.unlinkSync(file);fs.copyFileSync(source,file);const after=fs.statSync(file);assert.equal(after.size+':'+after.mtimeMs,before.size+':'+before.mtimeMs);
+ await until(()=>imported.length===2);await sleep(300);assert.equal(imported.length,2);assert.deepEqual(notices,[]);
 }));
