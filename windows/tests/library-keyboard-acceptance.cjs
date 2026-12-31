@@ -29,7 +29,7 @@ async function journey({page,fixture,check,until,output,editorSelectAll='Control
  let ids=await cards();assert.deepEqual(new Set(ids),new Set(fixture.ids));assert.deepEqual(await selected(),[ids[0]]);
  assert.equal(await page.locator('.library-card[tabindex="0"]').count(),1);assert.equal(await page.locator('.library-card button:not([tabindex="-1"])').count(),0);
  check('Library opens with real content focus and one roving card tab stop');
- const columns=await page.locator('.library-grid > .card').evaluateAll(nodes=>nodes.filter(node=>node.offsetTop===nodes[0].offsetTop).length);assert.ok(columns>1&&ids.length>columns);
+ const layout=await page.locator('.library-grid').evaluate(grid=>{const nodes=[...grid.querySelectorAll(':scope > .card')],style=getComputedStyle(grid);return{columns:nodes.filter(node=>node.offsetTop===nodes[0].offsetTop).length,cards:nodes.length,list:grid.classList.contains('list'),width:grid.getBoundingClientRect().width,viewport:innerWidth,display:style.display,template:style.gridTemplateColumns.slice(0,120)};}),columns=layout.columns;assert.ok(columns>1&&ids.length>columns,'Library grid layout: '+JSON.stringify(layout));
  await press('ArrowRight');await expectFocus(value=>value.item===ids[1]);await press('ArrowUp');assert.equal((await focus()).item,ids[1]);
  await press('ArrowDown');await expectFocus(value=>value.item===ids[1+columns]);await press('Shift+ArrowRight');assert.deepEqual(await selected(),[ids[1+columns],ids[2+columns]]);
  await press('Control+ArrowLeft');await expectFocus(value=>value.item===ids[0]);await press('Alt+ArrowRight');await expectFocus(value=>value.item===ids[9]);await press('Alt+ArrowLeft');await expectFocus(value=>value.item===ids[0]);
