@@ -81,6 +81,23 @@ function navigationItems(f,{image=13,text=11,link=10}={}){let serial=0;const val
 
 test('fresh shelves select only the first image; P pins it; Space previews it',async()=>{const f=fixture();await f.ready();assert.match(f.main,/card kind-image focused selected/);assert.deepEqual(selectedCards(f),[f.image]);await f.key('KeyP');assert.equal(f.state.items[0].pinned,true);await f.key('Space');assert.match(f.overlay,/id="preview-dialog"/);assert.match(f.overlay,/aria-label="Synthetic image"/);});
 
+test('the link preview crops the black bars of a YouTube thumbnail, also for watch/?v= links',async()=>{
+ // A 480x360 thumbnail; with bars, only rows 45 to 314 hold the 16:9 picture.
+ const preview=async(url,bars)=>{
+  const f=fixture();await f.ready();const crops=[],image=f.document.getElementById('preview-link-media'),createElement=f.document.createElement;
+  Object.assign(image,{naturalWidth:480,naturalHeight:360,complete:true,src:'original'});
+  f.document.createElement=tag=>tag!=='canvas'?createElement(tag):{getContext:()=>({drawImage:(...args)=>{if(args.length===9)crops.push(args.slice(1));},getImageData:(x,y,width,height)=>{
+   const data=new Uint8ClampedArray(width*height*4);for(let row=0;row<height;row++)data.fill(bars&&(row<45||row>=315)?0:150,row*width*4,(row+1)*width*4);for(let index=3;index<data.length;index+=4)data[index]=255;return{data};
+  }}),toDataURL:()=>'cropped'};
+  f.api.emit({items:f.state.items.map(value=>value.id===f.link?{...value,url}:value)});await f.ready();
+  await f.key('ArrowDown');await f.key('ArrowDown');await f.key('Space');assert.match(f.overlay,/class="link-preview"/);
+  return{src:image.src,crops};
+ };
+ for(const url of ['https://www.youtube.com/watch?v=jNQXAC9IVRw','https://www.youtube.com/watch/?v=jNQXAC9IVRw'])assert.deepEqual(await preview(url,true),{src:'cropped',crops:[[0,45,480,270,0,0,480,270]]},url);
+ assert.deepEqual(await preview('https://www.youtube.com/watch/?v=jNQXAC9IVRw',false),{src:'original',crops:[]});
+ assert.deepEqual(await preview('https://example.com/watch/?v=jNQXAC9IVRw',true),{src:'original',crops:[]});
+});
+
 test('lightweight native toggles retain current content and reset to a single first-image selection',async()=>{
  const f=fixture();await f.ready();for(let index=0;index<8;index++){
   await f.key('ArrowDown');assert.equal(activeKind(f),'text');await f.key('ArrowRight');
