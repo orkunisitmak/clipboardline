@@ -56,7 +56,7 @@ class FolderWatchers{
   // that failed after reading the file is not: that read reports a change, so
   // retrying would show the same notice again for content that cannot import.
   versions=new Map();
-  version(file){try{const info=this.stat(file);return info.isFile()?info.size+':'+info.mtimeMs:null;}catch{return null;}}
+  version(file){try{const info=this.stat(file);if(info.isFile())return info.size+':'+info.mtimeMs;if(info.isSymbolicLink?.())return 'symlink:'+info.size+':'+info.mtimeMs;return null;}catch{return null;}}
   changed(folder,name,event){
     const key=folderKey(folder);
     // An event already queued for a watcher that has since been closed arms nothing.

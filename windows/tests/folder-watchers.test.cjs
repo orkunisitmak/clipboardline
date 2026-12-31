@@ -143,3 +143,30 @@ test('FolderWatchers keeps pending timers across transient watch/stat errors whi
   assert.equal(watchers.timers.size,0,'pending timer must be canceled when folder is removed');
  }finally{watchers.close();console.warn=originalWarn;}
 });
+
+test('FolderWatchers caches symlinked file metadata so repeated change events report once',async()=>{
+ const notices=[];let attempts=0,isLink=true;
+ const watchers=new FolderWatchers({
+  delay:60,
+  importFile:async()=>{attempts++;if(isLink)throw new Error('Select a regular file.');},
+  imported:()=>{},notify:message=>notices.push(message),
+  watch:()=>({on(){},close(){}}),
+  stat:target=>target.endsWith('watched')
+   ?{isDirectory:()=>true,isSymbolicLink:()=>false}
+   :{isFile:()=>!isLink,isSymbolicLink:()=>isLink,size:12,mtimeMs:100}
+ });
+ const originalWarn=console.warn;console.warn=()=>{};
+ try{
+  watchers.configure(['C:\\watch\\watched']);
+  watchers.changed('C:\\watch\\watched','shot.png');
+  await until(()=>notices.length===1);
+  watchers.changed('C:\\watch\\watched','shot.png');
+  await sleep(160);
+  assert.equal(attempts,1,'unchanged symlink must not re-alert on repeated change events');
+  assert.deepEqual(notices,[IMPORT_FAILED]);
+  isLink=false;
+  watchers.changed('C:\\watch\\watched','shot.png');
+  await until(()=>attempts===2);
+  assert.deepEqual(notices,[IMPORT_FAILED],'replacing symlink with a regular file of same size/mtime must import');
+ }finally{watchers.close();console.warn=originalWarn;}
+});
