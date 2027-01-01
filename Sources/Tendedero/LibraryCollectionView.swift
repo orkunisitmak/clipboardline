@@ -271,7 +271,7 @@ private struct LibraryCard: View {
     let onPreview: () -> Void
     let dragItems: () -> [ShelfDragItem]
     @State private var hovering = false
-    private var shelf: Shelf { record?.kind == .text ? .texts : record?.kind == .link ? .links : .images }
+    private var shelf: Shelf { record?.kind == .text ? .texts : record?.kind == .link ? .links : record?.kind == .file ? .files : .images }
     var body: some View {
         Group {
             if let record {

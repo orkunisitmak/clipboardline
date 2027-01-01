@@ -41,13 +41,13 @@ import XCTest
         XCTAssertTrue(line.texts.selectedIDs.isEmpty)
         XCTAssertFalse(keyboard.handle(key(1, [], "s")), "Typing S must not remove an item")
         XCTAssertFalse(keyboard.handle(key(35, [], "p")), "Typing P must not pin an item")
-        wait { line.texts.displayEntries.count == 2 && line.links.displayEntries.count == 1 && line.displayItems.count == 1 && Shelf.allCases.allSatisfy { line.shelfSearch?.isSearching(for: $0.libraryKind) == false } }
+        wait { line.texts.displayEntries.count == 2 && line.links.displayEntries.count == 1 && line.displayItems.count == 1 && ShelfPresentation.all.shelves.allSatisfy { line.shelfSearch?.isSearching(for: $0.libraryKind) == false } }
         XCTAssertEqual(Set(line.texts.displayEntries.map(\.id)), Set([first.id, second.id]))
         XCTAssertEqual(line.links.displayEntries.map(\.id), [link.id])
         XCTAssertEqual(line.displayItems.map(\.id), [image.id], "One phrase also searches cached image OCR")
         XCTAssertEqual(line.shelfSearchQuery, "alpha")
         XCTAssertEqual(line.shelfSearchResultCount, 4)
-        XCTAssertTrue(Shelf.allCases.allSatisfy { line.shelfSearch?.query(for: $0.libraryKind) == "alpha" })
+        XCTAssertTrue(ShelfPresentation.all.shelves.allSatisfy { line.shelfSearch?.query(for: $0.libraryKind) == "alpha" })
         line.finishShelfSearchEditing(.texts)
         XCTAssertTrue(line.texts.focusedID != nil)
         XCTAssertTrue(keyboard.handle(key(124)))
@@ -60,7 +60,7 @@ import XCTest
         wait { line.texts.displayEntries.count == 3 && line.links.displayEntries.count == 2 }
         XCTAssertFalse(line.isShelfSearchActive)
         XCTAssertEqual(line.shelfSearchQuery, "")
-        XCTAssertTrue(Shelf.allCases.allSatisfy { line.shelfSearch?.isActive(for: $0.libraryKind) == false }, "Escape clears the single shared search in every row")
+        XCTAssertTrue(ShelfPresentation.all.shelves.allSatisfy { line.shelfSearch?.isActive(for: $0.libraryKind) == false }, "Escape clears the single shared search in every row")
         XCTAssertNil(line.texts.searchMatchingIDs); XCTAssertNil(line.links.searchMatchingIDs)
         XCTAssertTrue(keyboard.handle(key(53))); XCTAssertEqual(closed, 1)
     }
@@ -76,7 +76,7 @@ import XCTest
         try store.toggleFavorite([a.id])
         line.setPresentation(.all, requestFocus: false); line.revealed = true
         line.beginShelfSearch(.texts); line.updateShelfSearch("matching", for: .texts)
-        wait { line.texts.displayEntries.count == 2 && line.links.displayEntries.count == 1 && line.displayItems.count == 1 && Shelf.allCases.allSatisfy { line.shelfSearch?.isSearching(for: $0.libraryKind) == false } }
+        wait { line.texts.displayEntries.count == 2 && line.links.displayEntries.count == 1 && line.displayItems.count == 1 && ShelfPresentation.all.shelves.allSatisfy { line.shelfSearch?.isSearching(for: $0.libraryKind) == false } }
         XCTAssertEqual(line.shelfSearchResultCount, 4)
         line.finishShelfSearchEditing(.texts); line.texts.selectAll()
         line.setActiveFavorites(true)

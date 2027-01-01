@@ -7,8 +7,8 @@ try {
  $paths=New-Object System.Collections.Specialized.StringCollection
  foreach($file in $files){
   if(-not [IO.Path]::IsPathRooted($file)){throw 'A copied file is unavailable.'}
-  $item=Get-Item -LiteralPath $file
-  if($item.PSIsContainer -or ($item.Attributes -band [IO.FileAttributes]::ReparsePoint)){throw 'A copied file is unavailable.'}
+  $item=Get-Item -LiteralPath $file -Force
+  if(-not $payload.originals -and ($item.PSIsContainer -or ($item.Attributes -band [IO.FileAttributes]::ReparsePoint))){throw 'A copied file is unavailable.'}
   [void]$paths.Add($item.FullName)
  }
  $data=New-Object System.Windows.Forms.DataObject

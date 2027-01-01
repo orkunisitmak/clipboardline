@@ -43,6 +43,7 @@ import XCTest
         for i in 0..<10 {
             _ = try store.captureText("Synthetic gap text \(i)")
             _ = try store.captureLink(try XCTUnwrap(URL(string: "https://example.com/gap/\(i)")))
+            try store.captureFiles([f.folder.appendingPathComponent("Synthetic gap \(i).pdf")])
         }
         let line = fixtureLine(f, store: store)
         line.setViewportWidth(350)

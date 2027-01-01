@@ -10,6 +10,7 @@ import AppKit
         }
         if !records.isEmpty, records.allSatisfy({ $0.kind == .text }) { return ClipboardTransfer.textItems(records.compactMap(\.text)) }
         if !records.isEmpty, records.allSatisfy({ $0.kind == .link }) { return ClipboardTransfer.linkItems(records.compactMap(\.originalURL)) }
+        if !records.isEmpty, records.allSatisfy({ $0.kind == .file }) { return try ClipboardTransfer.fileItems(records.compactMap(\.fileURL)) }
         // Mixed selections carry each item's native representation. A target
         // that reads only one item can consume only that item; no empty object
         // is used as a placeholder for later text entries.
@@ -21,6 +22,9 @@ import AppKit
                 totalImageBytes += prepared.reduce(0, { $0 + ($1.data(forType: .png)?.count ?? 0) })
                 guard totalImageBytes <= 128 * 1024 * 1024 else { throw ClipboardTransfer.Failure.tooLarge }
                 items += prepared
+            } else if record.kind == .file {
+                guard let url = record.fileURL else { throw HistoryFiles.Failure.unsafeFile }
+                items += try ClipboardTransfer.fileItems([url])
             } else {
                 let item = NSPasteboardItem()
                 item.setString(record.text ?? record.originalURL ?? "", forType: .string)
@@ -32,6 +36,10 @@ import AppKit
     }
     static func materialize(_ record: LibraryRecord, store: LibraryStore) throws -> URL {
         if record.kind == .image { guard let url = record.fileURL, store.files.isRegularFile(url) else { throw HistoryFiles.Failure.unsafeFile }; return url }
+        if record.kind == .file {
+            guard let url = record.fileURL, FileManager.default.fileExists(atPath: url.path) else { throw ClipboardTransfer.Failure.missingFile }
+            return url
+        }
         let folder = store.files.inbox.appendingPathComponent(record.kind == .text ? "Texts" : "Links", isDirectory: true)
         guard folder.resolvingSymlinksInPath().path == folder.standardizedFileURL.path else { throw HistoryFiles.Failure.unsafeFile }
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
@@ -55,11 +63,11 @@ import AppKit
             writer.setString(file.absoluteString, forType: .fileURL)
             // The native collection also supplies these IDs for local folder drops.
             writer.setString(record.id.uuidString, forType: NSPasteboard.PasteboardType("local.clipboardline.library-id"))
-            if record.kind != .image {
+            if record.kind == .text || record.kind == .link {
                 if !wroteText { writer.setString(plain, forType: .string); wroteText = true }
                 if let url = record.originalURL { writer.setString(url, forType: .URL) }
             }
-            return ShelfDragItem(id: record.id, sourceURL: file, writer: writer, image: NSImage(systemSymbolName: record.kind == .image ? "photo" : record.kind == .text ? "doc.text" : "link", accessibilityDescription: record.displayTitle))
+            return ShelfDragItem(id: record.id, sourceURL: file, writer: writer, image: NSImage(systemSymbolName: record.kind == .text ? "doc.text" : record.kind.icon, accessibilityDescription: record.displayTitle))
         }
     }
 }

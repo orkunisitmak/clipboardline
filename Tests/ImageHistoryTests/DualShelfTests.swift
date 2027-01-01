@@ -201,7 +201,7 @@ final class DualShelfTests: HistoryTestCase {
             let keyboard = LineKeyboard(line: line, onCopy: { _ in legacyCopies += 1 }, onPreview: { _ in },
                 onClose: { closes += 1 }, onTextCopy: { _ in legacyCopies += 1 },
                 onCopyAndClose: { confirmed += 1; XCTAssertTrue(line.copySelection()) })
-            for shelf in Shelf.allCases {
+            for shelf in ShelfPresentation.all.shelves {
                 line.focusShelf(shelf, requestFocus: false); line.selectAllActive()
                 XCTAssertTrue(keyboard.handle(key(36)))
                 XCTAssertTrue(keyboard.handle(key(76)))
@@ -238,7 +238,7 @@ final class DualShelfTests: HistoryTestCase {
             var copiedImages = [URL](), copiedText = [String]()
             let line = Line(defaults: f.defaults, inbox: f.inbox, now: { f.date }, breeze: false,
                 copyImage: { copiedImages.append($0) }, copyText: { copiedText.append($0) }, library: store)
-            for shelf in Shelf.allCases {
+            for shelf in ShelfPresentation.all.shelves {
                 line.focusShelf(shelf, requestFocus: false)
                 copiedImages.removeAll(); copiedText.removeAll()
                 XCTAssertFalse(line.copySelection(), "An empty selection cannot dismiss the shelf")
@@ -252,6 +252,7 @@ final class DualShelfTests: HistoryTestCase {
                 case .images: XCTAssertEqual(copiedImages, line.selectedItems.map(\.url))
                 case .texts: XCTAssertEqual(copiedText, [line.texts.selectedEntries.map(\.text).joined(separator: "\n\n")])
                 case .links: XCTAssertEqual(copiedText, [line.links.selectedEntries.compactMap(\.originalURL).joined(separator: "\n\n")])
+                case .files: XCTAssertEqual(copiedText, [line.files.selectedEntries.compactMap(\.originalURL).joined(separator: "\n\n")])
                 }
                 XCTAssertEqual(line.activeActionIDs.count, 2, "Copying must finish before dismissal clears the batch")
             }

@@ -4,17 +4,19 @@ struct StatusSummary: Equatable {
     let images: Int
     let texts: Int
     let links: Int
-    var count: Int { images + texts + links }
+    let files: Int
+    var count: Int { images + texts + links + files }
     var badge: String { count > 9 ? "9+" : String(count) }
     var description: String {
-        count == 0 ? L("The line is empty") : String(format: L("%d images · %d texts · %d links on the line"), images, texts, links)
+        count == 0 ? L("The line is empty") : files > 0 ? String(format: L("%d images · %d texts · %d links · %d files on the line"), images, texts, links, files) : String(format: L("%d images · %d texts · %d links on the line"), images, texts, links)
     }
     @MainActor init(line: Line) {
         images = line.presentation.shelves.contains(.images) ? line.liveCount : 0
         texts = line.presentation.shelves.contains(.texts) ? line.texts.entries.count : 0
         links = line.presentation.shelves.contains(.links) ? line.links.entries.count : 0
+        files = line.presentation.shelves.contains(.files) ? line.files.entries.count : 0
     }
-    init(images: Int, texts: Int, links: Int) { self.images = max(0, images); self.texts = max(0, texts); self.links = max(0, links) }
+    init(images: Int, texts: Int, links: Int, files: Int = 0) { self.files = max(0, files); self.images = max(0, images); self.texts = max(0, texts); self.links = max(0, links) }
     func image(symbol: NSImage) -> NSImage {
         let label = NSAttributedString(string: badge, attributes: [.font: NSFont.monospacedDigitSystemFont(ofSize: count > 9 ? 7 : 8, weight: .bold), .foregroundColor: NSColor.black])
         let size = symbol.size, text = label.size()

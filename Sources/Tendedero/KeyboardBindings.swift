@@ -10,12 +10,13 @@ enum KeyboardAction: String, CaseIterable, Identifiable {
     case copyImageText, commandPalette, nameAndPin
     case focusNextPane, focusPreviousPane, undoTrash, newNote, newFolder
     case markup, cropImage, markupSelect, markupPen, markupMarker, markupRectangle, markupEllipse, markupArrow, markupLine, markupText
+    case readyText, toggleFiles, files
     case select1, select2, select3, select4, select5, select6, select7, select8, select9
     var id: Self { self }
     var settingsGroup: Int {
         switch self {
         case .previous, .next, .first, .last, .previousPage, .nextPage, .up, .down, .extendPrevious, .extendNext, .extendUp, .extendDown, .selectAll, .select1, .select2, .select3, .select4, .select5, .select6, .select7, .select8, .select9: 1
-        case .toggleShelves, .toggleLinks, .toggleTexts, .toggleImages, .export, .trash, .search, .allTypes, .images, .texts, .links, .tag, .focusNextPane, .focusPreviousPane, .undoTrash, .newNote, .newFolder,
+        case .toggleShelves, .toggleLinks, .toggleTexts, .toggleImages, .toggleFiles, .export, .trash, .search, .allTypes, .images, .texts, .links, .files, .tag, .focusNextPane, .focusPreviousPane, .undoTrash, .newNote, .newFolder,
              .cropImage, .markupSelect, .markupPen, .markupMarker, .markupRectangle, .markupEllipse, .markupArrow, .markupLine, .markupText: 2
         default: 0
         }
@@ -42,7 +43,8 @@ enum KeyboardAction: String, CaseIterable, Identifiable {
         case .removeFromLine: L("Take down")
         case .searchShelf: L("Search shelves")
         case .undoRemoveFromLine: L("Undo take down")
-        case .toggleLinks: L("Toggle link shelf"); case .toggleTexts: L("Toggle text shelf"); case .toggleImages: L("Toggle image shelf")
+        case .toggleLinks: L("Toggle link shelf"); case .toggleTexts: L("Toggle text shelf"); case .toggleImages: L("Toggle image shelf"); case .toggleFiles: L("Toggle file shelf")
+        case .readyText: L("Ready text")
         case .pinToFolder: L("Pin to folder…")
         case .nameAndPin: L("Name and pin…")
         case .focusNextPane: L("Focus next pane")
@@ -51,7 +53,7 @@ enum KeyboardAction: String, CaseIterable, Identifiable {
         case .newNote: L("New note")
         case .newFolder: L("New folder")
         case .export: L("Export copies…"); case .trash: L("Move to Trash…"); case .library: L("Open library")
-        case .search: L("Search this view"); case .allTypes: L("All types"); case .images: L("Images"); case .texts: L("Texts"); case .links: L("Links")
+        case .search: L("Search this view"); case .allTypes: L("All types"); case .images: L("Images"); case .texts: L("Texts"); case .links: L("Links"); case .files: L("Files")
         case .tag: L("Add tag…"); case .open: L("Open in browser"); case .editText: L("Edit text"); case .finishEditing: L("Finish editing")
         case .paste: L("Paste into previous app")
         case .copyImageText: L("Copy text from image")
@@ -75,8 +77,9 @@ enum KeyboardAction: String, CaseIterable, Identifiable {
         case .cropImage: [.library, .imagePreview, .imageMarkup]
         case .markupSelect, .markupPen, .markupMarker, .markupRectangle, .markupEllipse, .markupArrow, .markupLine, .markupText: [.imageMarkup]
         case .copy, .paste, .commandPalette: Set(KeyboardContext.allCases)
-        case .library, .switchShelf, .toggleShelves, .toggleLinks, .toggleTexts, .toggleImages, .searchShelf: [.line]
-        case .search, .allTypes, .images, .texts, .links: [.library]
+        case .library, .switchShelf, .toggleShelves, .toggleLinks, .toggleTexts, .toggleImages, .toggleFiles, .searchShelf: [.line]
+        case .readyText: [.line, .library]
+        case .search, .allTypes, .images, .texts, .links, .files: [.library]
         case .focusNextPane, .focusPreviousPane, .undoTrash, .newNote, .newFolder: [.library]
         case .select1, .select2, .select3, .select4, .select5, .select6, .select7, .select8, .select9: [.line]
         case .copyImageText: [.line, .library, .imagePreview]
@@ -109,7 +112,8 @@ enum KeyboardAction: String, CaseIterable, Identifiable {
         case .removeFromLine: [key(1,"S")]
         case .searchShelf: [key(1,"S",shiftKey)]
         case .undoRemoveFromLine: [key(51,"⌫")]
-        case .toggleLinks: [key(37,"L",shiftKey)]; case .toggleTexts: [key(17,"T",shiftKey)]; case .toggleImages: [key(34,"I",shiftKey)]
+        case .toggleLinks: [key(37,"L",shiftKey)]; case .toggleTexts: [key(17,"T",shiftKey)]; case .toggleImages: [key(34,"I",shiftKey)]; case .toggleFiles: [key(3,"F",shiftKey)]
+        case .readyText: [key(15,"R")]
         case .pinToFolder: [key(35,"P",shiftKey)]
         case .nameAndPin: [key(35,"P",optionKey)]
         case .focusNextPane: [key(97,"F6"),key(48,"Tab",controlKey)]
@@ -117,7 +121,7 @@ enum KeyboardAction: String, CaseIterable, Identifiable {
         case .undoTrash: [key(51,"⌫"),key(6,"Z",cmdKey)]
         case .newNote: [key(45,"N",cmdKey)]
         case .newFolder: [key(45,"N",cmdKey | shiftKey)]
-        case .allTypes: [key(29,"0",cmdKey)]; case .images: [key(18,"1",cmdKey)]; case .texts: [key(19,"2",cmdKey)]; case .links: [key(20,"3",cmdKey)]
+        case .allTypes: [key(29,"0",cmdKey)]; case .images: [key(18,"1",cmdKey)]; case .texts: [key(19,"2",cmdKey)]; case .links: [key(20,"3",cmdKey)]; case .files: [key(21,"4",cmdKey)]
         case .tag: [key(17,"T",cmdKey | shiftKey)]
         case .open: [key(31,"O",cmdKey)]
         case .editText: [key(14,"E")]; case .finishEditing: [key(36,"↩",cmdKey),key(76,"↩",cmdKey)]

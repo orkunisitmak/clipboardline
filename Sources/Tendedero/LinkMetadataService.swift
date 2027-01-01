@@ -26,6 +26,8 @@ struct LinkMetadata: Equatable {
     }
     /// The newest visible requests replace queued work. At most two network
     /// operations run, so a fling cannot queue every link it passes.
+    /// A link read from a QR code; its site is not contacted until asked for.
+    static let scannedState = "scanned"
     func request(_ ids: [UUID], force: Bool = false) {
         guard enabled() else {
             stop()
@@ -50,7 +52,7 @@ struct LinkMetadata: Equatable {
             guard running.count < 2 else { return }
             guard running[id] == nil, let record = try? store.item(id), record.deletedAt == nil, let url = record.linkURL else { continue }
             guard LinkIdentity.mayFetchMetadata(url) else { if record.metadataState != "blocked" { try? store.update(id) { $0.metadataState = "blocked" } }; continue }
-            guard record.metadataState != "ready",
+            guard record.metadataState != "ready", record.metadataState != Self.scannedState,
                   record.metadataAttemptedAt.map({ Date().timeIntervalSince($0) > 3600 }) ?? true else { continue }
             let key = cacheKey(record, url: url)
             let cached = cache[key]

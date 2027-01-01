@@ -15,7 +15,9 @@ const path = require('node:path');
 const crypto = require('node:crypto');
 const {pathToFileURL} = require('node:url');
 const {spawn} = require('node:child_process');
-const {Store,plainURL,ids} = require('./lib/model.cjs');
+const {Store,plainURL,ids,linkIdentity} = require('./lib/model.cjs');
+const {clipboardFiles,fileDetails}=require('./lib/file-cards.cjs');
+const {qrLinks,readQR}=require('./lib/qr-links.cjs');
 const {privateClipboard,readClipboardContent,repeatedGeneration}=require('./lib/clipboard-policy.cjs');
 const {mediaOrigin}=require('./lib/media-policy.cjs');
 const {mediaResponse,mediaGenerationMatches}=require('./lib/media-response.cjs');
@@ -197,7 +199,7 @@ async function hide(restore=true,{autoRetract=false}={}) {
   try{await operation;}finally{peek.clearRetract(generation);if(hidePromise===operation)hidePromise=null;}
 }
 async function clipboardContent() {
-  return readClipboardContent({clipboard,sequence:()=>native.clipboardSequence(),marker:copyMarker,plainURL,captureLinks:store?.data.settings.captureLinks!==false});
+  return readClipboardContent({clipboard,sequence:()=>native.clipboardSequence(),marker:copyMarker,plainURL,captureLinks:store?.data.settings.captureLinks!==false,readFiles:store?.data.settings.captureFiles?clipboardFiles:null});
 }
 async function revealCapturedImage(item) {
   if(!item||!store.data.settings.openAfterScreenshot)return;
@@ -207,19 +209,41 @@ async function revealCapturedImage(item) {
   if(view==='shelves'&&peek.active){viewEvent={...event,serial:crypto.randomUUID()};peek.start(visibilityGeneration,PEEK_DURATION_MS);broadcast({surfaceOnly:true});}
 }
 async function readClipboard() {
-  if(capturing){pendingClipboard=true;return;}if(!store||closing||!['captureText','captureImages','captureLinks'].some(key=>store.data.settings[key]))return;capturing=true;
+  if(capturing){pendingClipboard=true;return;}if(!store||closing||!['captureText','captureImages','captureLinks','captureFiles'].some(key=>store.data.settings[key]))return;capturing=true;
   try{
     const content=await clipboardContent();if(!content)return;
     if(content.raced){pendingClipboard=true;return;}
     if(repeatedGeneration(lastGeneration,content))return;
     if(content.fingerprint===ownFingerprint){ownFingerprint='';return;}
     if(content.owned)return;
-    const key={image:'captureImages',text:'captureText',link:'captureLinks'}[content.kind];if(!store.data.settings[key])return;
+    const key={image:'captureImages',text:'captureText',link:'captureLinks',file:'captureFiles'}[content.kind];if(!store.data.settings[key])return;
+    if(content.kind==='file'){store.insertFiles(content.value);broadcast();return;}
     const item=store.insert(content.kind,content.value);broadcast();
+    if(item.kind==='image')void addQRLinks(item);
     if(item.kind==='link')void enrich(item.id);
     if(item.kind==='image'){queueOCR(item.id);refreshImageSearch();}
     if(item.kind==='image')await revealCapturedImage(item);
   }catch(error){notify('Clipboard capture: '+error.message);}finally{capturing=false;if(pendingClipboard){pendingClipboard=false;queueMicrotask(()=>void readClipboard());}}
+}
+// Links read from a QR code can be one-time sign-in addresses, so their sites are
+// not contacted here; Refresh link preview fetches a title when the user asks.
+async function addQRLinks(item){
+  const wanted=()=>!closing&&store.data.settings.qrLinks&&store.data.settings.captureLinks&&store.data.items.includes(item)&&!item.trashedAt;
+  if(!wanted()||item.recording)return;
+  try{
+    let image=nativeImage.createFromPath(store.mediaPath(item.id));if(image.isEmpty())return;
+    const size=image.getSize(),scale=Math.min(1,2400/Math.max(size.width,size.height));if(scale<1)image=image.resize({width:Math.round(size.width*scale),height:Math.round(size.height*scale),quality:'best'});
+    const {width,height}=image.getSize(),links=qrLinks(await readQR({bitmap:image.toBitmap(),width,height}),{plainURL,identity:linkIdentity});
+    if(!links.length||!wanted())return;
+    // Added last to first, so the first code ends up first on the shelf.
+    for(const url of links.reverse())store.insert('link',url);broadcast();
+  }catch(error){console.warn('QR reading failed:',error?.message||error);}
+}
+async function filePicture(file){
+  let image=null;
+  try{image=await nativeImage.createThumbnailFromPath(file,{width:256,height:256});}catch{}
+  if(!image||image.isEmpty())image=await app.getFileIcon(file,{size:'large'});
+  return image&&!image.isEmpty()?image.toDataURL():null;
 }
 async function enrich(id,{refresh=false}={}) {
   if(!store.data.settings.fetchLinkMetadata||(!refresh&&pending.has(id)))return;
@@ -240,9 +264,11 @@ async function enrich(id,{refresh=false}={}) {
 async function writeClipboard(selected) {
   if(!selected.length)throw new Error('Select an item first');
   const images=selected.filter(item=>item.kind==='image');
-  const values=selected.filter(item=>item.kind!=='image').map(item=>item.kind==='link'?item.url:item.text);
-  if(images.some(item=>item.recording)){
-    await copyFiles({files:images.map(item=>store.mediaPath(item.id)),marker:copyMarker.toString('base64'),text:values.join('\n\n')});
+  const documents=selected.filter(item=>item.kind==='file');
+  if(documents.some(item=>!fs.existsSync(item.path)))throw new Error('The file was moved or deleted; nothing was copied');
+  const values=selected.filter(item=>item.kind!=='image'&&item.kind!=='file').map(item=>item.kind==='link'?item.url:item.text);
+  if(documents.length||images.some(item=>item.recording)){
+    await copyFiles({originals:documents.length>0,files:selected.filter(item=>item.kind==='image'||item.kind==='file').map(item=>item.kind==='file'?item.path:store.mediaPath(item.id)),marker:copyMarker.toString('base64'),text:values.join('\n\n')});
     ownFingerprint=(await clipboardContent())?.fingerprint||'';store.markCopied(selected.filter(item=>store.data.items.includes(item)).map(item=>item.id));return;
   }
   if(images.length>1){
@@ -305,7 +331,7 @@ async function capture() {
     const display=screen.getDisplayNearestPoint(screen.getCursorScreenPoint());
     const sources=await desktopCapturer.getSources({types:['screen'],thumbnailSize:{width:Math.round(display.size.width*display.scaleFactor),height:Math.round(display.size.height*display.scaleFactor)}});
     const source=sources.find(s=>s.display_id===String(display.id))||sources[0];if(!source||source.thumbnail.isEmpty())throw new Error('Screen capture is unavailable');
-    const item=store.insert('image',source.thumbnail.toPNG(),{fullSize:true});queueOCR(item.id);refreshImageSearch();await show('shelves',{selectId:item.id,kind:'image',preview:true,crop:true});return{id:item.id};
+    const item=store.insert('image',source.thumbnail.toPNG(),{fullSize:true});queueOCR(item.id);refreshImageSearch();void addQRLinks(item);await show('shelves',{selectId:item.id,kind:'image',preview:true,crop:true});return{id:item.id};
   }catch(error){if(wasVisible)await show(view);throw error;}
 }
 async function ocr(id,quiet=false){if(ocrJobs.has(id))return ocrJobs.get(id);const promise=recognize(id,quiet);ocrJobs.set(id,promise);try{return await promise;}finally{ocrJobs.delete(id);}}
@@ -355,7 +381,7 @@ function systemScreenshotFolder(resolve) {
   return systemScreenshots;
 }
 function configureWatchers(resolve=true) {
-  folderWatchers??=new FolderWatchers({importFile,notify,closing:()=>closing,imported:record=>{broadcast();void revealCapturedImage(record);}});
+  folderWatchers??=new FolderWatchers({importFile,notify,closing:()=>closing,imported:record=>{if(record.kind==='image')void addQRLinks(record);broadcast();void revealCapturedImage(record);}});
   folderWatchers.configure(watchedFolders(store.data.settings,systemScreenshotFolder(resolve)));
 }
 let shortcutRegistry,shortcutRecording=null;
@@ -387,7 +413,7 @@ function configureShortcuts(previousPreferences=null) {
   return rejected;
 }
 
-const modelActions=new Set(['pin','name','details','retain','note','unassign','removeTag','renameTag','deleteTag','folder','createFolder','renameFolder','removeFolder','tag','remove','undo','trash','trashUndoably','undoTrash','restore','delete','emptyTrash','editText','saveImage','cleanup','clearUnsavedHistory']);
+const modelActions=new Set(['pin','ready','name','details','retain','note','unassign','removeTag','renameTag','deleteTag','folder','createFolder','renameFolder','removeFolder','tag','remove','undo','trash','trashUndoably','undoTrash','restore','delete','emptyTrash','editText','saveImage','cleanup','clearUnsavedHistory']);
 async function command(action,payload={}) {
   if(typeof action!=='string'||!payload||typeof payload!=='object'||Array.isArray(payload)||JSON.stringify(payload).length>92_000_000)throw new Error('Invalid command');
   if(action==='peekHold')return{ok:peek.hold(),peeking:peek.active||peek.pending};
@@ -398,11 +424,16 @@ async function command(action,payload={}) {
     const packet=canceled?broadcast({surfaceOnly:true}):state(undefined,{surfaceOnly:true});
     return{...packet,result:{canceled}};
   }
+  if(action==='fileDetails'){
+    const files=store.selected(ids(payload.ids)).filter(item=>item.kind==='file').slice(0,200),details={};
+    for(let at=0;at<files.length;at+=4)await Promise.all(files.slice(at,at+4).map(async item=>{details[item.id]=await fileDetails(item.path,{picture:filePicture});}));
+    return{...state(undefined,{surfaceOnly:true}),result:details};
+  }
   cancelPeekState();
   message='';let result;
   if(action==='beginShortcutRecording')startShortcutRecording(payload.token);
   else if(action==='endShortcutRecording'){if(typeof payload.token==='string')finishShortcutRecording(payload.token);}
-  else if(modelActions.has(action)){if(action==='saveImage'){if(typeof payload.dataUrl!=='string'||payload.dataUrl.length>90_000_000||!/^data:image\/png;base64,/i.test(payload.dataUrl))throw new Error('Invalid edited image');const comma=payload.dataUrl.indexOf(',');if(!withinPixelLimit(Buffer.from(payload.dataUrl.slice(comma+1,comma+1+65536),'base64'),80_000_000))throw new Error('Invalid edited image');const decoded=nativeImage.createFromDataURL(payload.dataUrl);if(decoded.isEmpty()||decoded.getSize().width*decoded.getSize().height>80_000_000)throw new Error('Invalid edited image');}result=store.modify(action,payload);if(action==='saveImage')queueOCR(payload.id);if(['saveImage','remove','delete','emptyTrash','trash','trashUndoably','undoTrash','restore','undo','cleanup','clearUnsavedHistory'].includes(action))refreshImageSearch();if(action==='remove'||action==='trash'||action==='trashUndoably'||action==='delete'||action==='emptyTrash'||action==='clearUnsavedHistory')viewEvent={removedIds:['clearUnsavedHistory','emptyTrash','trash','trashUndoably'].includes(action)||action==='delete'&&Array.isArray(result?.ids)?result.ids:payload.ids||[payload.id],serial:crypto.randomUUID()};}
+  else if(modelActions.has(action)){if(action==='saveImage'){if(typeof payload.dataUrl!=='string'||payload.dataUrl.length>90_000_000||!/^data:image\/png;base64,/i.test(payload.dataUrl))throw new Error('Invalid edited image');const comma=payload.dataUrl.indexOf(',');if(!withinPixelLimit(Buffer.from(payload.dataUrl.slice(comma+1,comma+1+65536),'base64'),80_000_000))throw new Error('Invalid edited image');const decoded=nativeImage.createFromDataURL(payload.dataUrl);if(decoded.isEmpty()||decoded.getSize().width*decoded.getSize().height>80_000_000)throw new Error('Invalid edited image');}result=store.modify(action,payload);if(action==='saveImage')queueOCR(payload.id);if(['saveImage','remove','delete','emptyTrash','trash','trashUndoably','undoTrash','restore','undo','cleanup','clearUnsavedHistory'].includes(action))refreshImageSearch();if(action==='remove'||action==='trash'||action==='trashUndoably'||action==='delete'||action==='emptyTrash'||action==='clearUnsavedHistory')viewEvent={removedIds:['clearUnsavedHistory','emptyTrash','trash','trashUndoably'].includes(action)||action==='delete'&&Array.isArray(result?.ids)?result.ids:(payload.ids||[payload.id]).filter(id=>action!=='remove'||store.item(id).readyAt==null),serial:crypto.randomUUID()};}
   else if(action==='show'||action==='search')await show('shelves',action==='search'?{search:true}:null);
   else if(action==='hide'){if(pastePromise){pasteGeneration++;cancelNativePaste();}await hide();}
   else if(action==='library'||action==='settings')await show(action);
@@ -427,8 +458,9 @@ async function command(action,payload={}) {
   }
   else if(action==='openLink'){const item=store.item(payload.id);const url=plainURL(item.url);if(item.kind!=='link'||!url)throw new Error('Link unavailable');await shell.openExternal(url);}
   else if(action==='openFile'||action==='revealFile'){
-    const item=store.item(payload.id);if(item.kind!=='image')throw new Error('Select an image first.');
-    const file=store.mediaPath(item.id);if(action==='revealFile')shell.showItemInFolder(file);else {const failure=await shell.openPath(file);if(failure)throw new Error('The image could not be opened.');}
+    const item=store.item(payload.id);if(!['image','file'].includes(item.kind))throw new Error('Select one image or file first');
+    if(item.kind==='file'&&!fs.existsSync(item.path))throw new Error('The file was moved or deleted');
+    const file=item.kind==='file'?item.path:store.mediaPath(item.id);if(action==='revealFile')shell.showItemInFolder(file);else {const failure=await shell.openPath(file);if(failure)throw new Error('The image could not be opened.');}
   }
   else if(action==='refreshLink'){
     const item=store.item(payload.id);if(item.kind!=='link')throw new Error('Select a link first.');
@@ -495,8 +527,10 @@ async function command(action,payload={}) {
     if(Object.hasOwn(patch,'watchFolders'))throw new Error('Choose watched folders with the folder picker.');
     const wasIndexingImages=!!store.data.settings.indexImages;
     const previousShortcuts={...store.data.settings.shortcuts};
+    // Turning file capture on also shows its shelf; turning it off keeps the cards.
+    if(patch.captureFiles===true&&!patch.visibleKinds&&!store.data.settings.visibleKinds.includes('file'))patch.visibleKinds=[...store.data.settings.visibleKinds,'file'];
     store.modify('setSettings',{patch});if(wasIndexingImages&&!store.data.settings.indexImages)ocrQueue.discardPending();if(Object.hasOwn(patch,'retentionDays'))refreshImageSearch();if(Object.hasOwn(patch,'shortcuts')&&configureShortcuts(previousShortcuts).length)result={error:message};
-    if(['captureText','captureImages','captureLinks'].some(key=>Object.hasOwn(patch,key)))lastGeneration.sequence=0;
+    if(['captureText','captureImages','captureLinks','captureFiles'].some(key=>Object.hasOwn(patch,key)))lastGeneration.sequence=0;
     if(Object.hasOwn(patch,'watchSystemScreenshots'))configureWatchers();
     if(Object.hasOwn(patch,'launchAtLogin'))applyLoginItemSetting(app,patch.launchAtLogin,{testMode});
     if(Object.hasOwn(patch,'autoCheckUpdates')&&patch.autoCheckUpdates&&!development)void updateScheduler.tick({force:true});

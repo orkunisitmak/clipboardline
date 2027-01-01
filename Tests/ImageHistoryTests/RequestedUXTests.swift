@@ -120,16 +120,16 @@ import XCTest
         XCTAssertEqual(view.image?.size, NSSize(width: 480, height: 360)); XCTAssertEqual(try Data(contentsOf: file), data)
     }
     private func shelfIDs(_ line: Line, _ shelf: Shelf) -> [UUID] {
-        switch shelf { case .images: line.displayItems.filter { !$0.falling }.map(\.id); case .texts: line.texts.displayEntries.map(\.id); case .links: line.links.displayEntries.map(\.id) }
+        switch shelf { case .images: line.displayItems.filter { !$0.falling }.map(\.id); case .texts: line.texts.displayEntries.map(\.id); case .links: line.links.displayEntries.map(\.id); case .files: line.files.displayEntries.map(\.id) }
     }
     private func shelfSelection(_ line: Line, _ shelf: Shelf) -> Set<UUID> {
-        switch shelf { case .images: line.selectedIDs; case .texts: line.texts.selectedIDs; case .links: line.links.selectedIDs }
+        switch shelf { case .images: line.selectedIDs; case .texts: line.texts.selectedIDs; case .links: line.links.selectedIDs; case .files: line.files.selectedIDs }
     }
     private func shelfFocus(_ line: Line, _ shelf: Shelf) -> UUID? {
-        switch shelf { case .images: line.focusedID; case .texts: line.texts.focusedID; case .links: line.links.focusedID }
+        switch shelf { case .images: line.focusedID; case .texts: line.texts.focusedID; case .links: line.links.focusedID; case .files: line.files.focusedID }
     }
     private func shelfOffset(_ line: Line, _ shelf: Shelf) -> CGFloat {
-        switch shelf { case .images: line.scrollOffset; case .texts: line.texts.scrollOffset; case .links: line.links.scrollOffset }
+        switch shelf { case .images: line.scrollOffset; case .texts: line.texts.scrollOffset; case .links: line.links.scrollOffset; case .files: line.files.scrollOffset }
     }
     private func populateShelves(_ f: SyntheticFixture, _ store: LibraryStore, count: Int) throws {
         for index in 0..<count {
@@ -147,7 +147,7 @@ import XCTest
         line.setPresentation(.all, requestFocus: false); line.setViewportWidth(720)
         var focusRequests = 0; line.onFocusRequested = { focusRequests += 1 }
         line.revealed = true
-        for shelf in Shelf.allCases {
+        for shelf in ShelfPresentation.all.shelves {
             XCTAssertEqual(shelfSelection(line, shelf), shelf == .images ? [try XCTUnwrap(shelfIDs(line, shelf).first)] : [])
             line.focusShelf(shelf, requestFocus: false)
             XCTAssertNotNil(line.moveShelfPage(1)); XCTAssertTrue(shelfOffset(line, shelf) > 0)
@@ -155,13 +155,13 @@ import XCTest
         }
         line.focusShelf(.texts, requestFocus: false)
         line.revealed = false
-        for shelf in Shelf.allCases { XCTAssertTrue(shelfSelection(line, shelf).isEmpty); XCTAssertNil(shelfFocus(line, shelf)) }
+        for shelf in ShelfPresentation.all.shelves { XCTAssertTrue(shelfSelection(line, shelf).isEmpty); XCTAssertNil(shelfFocus(line, shelf)) }
         // A preview can still browse while the shelf is hidden. Its selection
         // must not leak into the next shelf session either.
         line.selectAll(); line.texts.selectAll(); line.links.selectAll()
         line.revealed = true
         XCTAssertEqual(line.activeShelf, .images); XCTAssertEqual(line.presentation, .all)
-        for shelf in Shelf.allCases {
+        for shelf in ShelfPresentation.all.shelves {
             let first = try XCTUnwrap(shelfIDs(line, shelf).first)
             XCTAssertEqual(shelfSelection(line, shelf), shelf == .images ? [first] : [])
             XCTAssertEqual(shelfFocus(line, shelf), shelf == .images ? first : nil)
@@ -176,14 +176,14 @@ import XCTest
         let store = try LibraryStore(defaults: f.defaults, inbox: f.inbox, now: { f.date })
         try populateShelves(f, store, count: 3)
         let line = Line(defaults: f.defaults, inbox: f.inbox, breeze: false, library: store)
-        for shelf in Shelf.allCases {
+        for shelf in ShelfPresentation.all.shelves {
             line.revealed = false
             line.setPresentation(shelf.presentation, requestFocus: false)
             // Stale preview focus can exist even in rows hidden by presentation.
             line.selectAll(); line.texts.selectAll(); line.links.selectAll()
             line.revealed = true
             XCTAssertEqual(line.activeShelf, shelf)
-            for row in Shelf.allCases {
+            for row in ShelfPresentation.all.shelves {
                 if row == shelf {
                     XCTAssertEqual(shelfSelection(line, row), [try XCTUnwrap(shelfIDs(line, row).first)])
                 } else {

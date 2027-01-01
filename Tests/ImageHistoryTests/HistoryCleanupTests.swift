@@ -68,6 +68,7 @@ import XCTest
                 switch input.kind {
                 case .text: record = try XCTUnwrap(store.captureText("Synthetic " + input.id))
                 case .link: record = try store.captureLink(try XCTUnwrap(URL(string: "https://example.com/" + input.id)))
+                case .file: record = try XCTUnwrap(store.captureFiles([f.image(owned: false, name: "Copied \(input.id).png")]).first)
                 case .image:
                     let url = try f.image(owned: false); originals[url] = try Data(contentsOf: url)
                     record = try store.captureImage(url)

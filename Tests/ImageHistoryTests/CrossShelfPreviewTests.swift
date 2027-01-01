@@ -179,6 +179,7 @@ import XCTest
                 case .images: app.showPreview(id)
                 case .texts: app.showTextPreview(id)
                 case .links: app.showLinkPreview(id)
+                case .files: app.showShelfPreview(.files, id: id)
                 }
                 let panel = try XCTUnwrap(app.previewWindow), session = try XCTUnwrap(app.previewSession)
                 let controls = try XCTUnwrap(app.preview?.controls ?? app.textPreview?.controls ?? app.linkPreview?.controls)

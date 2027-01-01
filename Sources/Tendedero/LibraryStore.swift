@@ -3,7 +3,13 @@ import Combine
 import CryptoKit
 import Darwin
 
-enum LibraryKind: String, Codable, CaseIterable { case image, text, link }
+enum LibraryKind: String, Codable, CaseIterable { case image, text, link, file
+    /// Plural name of the shelf and Library filter.
+    var title: String { switch self { case .image: L("Images"); case .text: L("Texts"); case .link: L("Links"); case .file: L("Files") } }
+    /// Name of a single item.
+    var itemTitle: String { switch self { case .image: L("Image"); case .text: L("Text"); case .link: L("Link"); case .file: L("File") } }
+    var icon: String { switch self { case .image: "photo"; case .text: "text.alignleft"; case .link: "link"; case .file: "doc" } }
+}
 /// Capture versions protect a recopy that reuses a deduplicated identity.
 struct UnsavedHistorySnapshot: Equatable {
     let kind: LibraryKind?
@@ -25,6 +31,9 @@ struct LibraryRecord: Codable, Equatable, Identifiable {
     var retainedAt: Date?
     /// Set on records made by New note; a capture never merges with or drops one, as on Windows.
     var createdAsNote: Bool?
+    /// Set while a text is a ready text: always pinned, always on the shelf and
+    /// ahead of ordinary copies, in the order the texts were made ready.
+    var readyAt: Date?
     var favorite = false
     var onShelf = true
     var deletedAt: Date?
@@ -58,6 +67,8 @@ struct LibraryRecord: Codable, Equatable, Identifiable {
             let lines = text.split(omittingEmptySubsequences: false, whereSeparator: { $0 == "\n" || $0 == "\r\n" })
             return lines.lazy.map { $0.trimmingCharacters(in: .whitespaces) }.first { !$0.isEmpty }.map { String($0.prefix(120)) } ?? L("Untitled note")
         }
+        // Two copied files can differ only by extension, so theirs stays visible.
+        if kind == .file, let path { return URL(fileURLWithPath: path).lastPathComponent }
         if let path { return URL(fileURLWithPath: originalPath ?? path).deletingPathExtension().lastPathComponent }
         return URL(string: originalURL ?? "")?.host ?? L("Link")
     }
@@ -172,6 +183,11 @@ extension String {
 /// this store; old JSON/preferences are migration input and rollback copies.
 @MainActor final class LibraryStore: ObservableObject {
     static let maximumItemNameLength = 160
+    static let maximumCopiedFiles = 100
+    enum ReadyTextError: Error, LocalizedError {
+        case staysOnShelf
+        var errorDescription: String? { L("Ready texts stay on the shelf. Remove them from ready texts first.") }
+    }
     enum ItemNameError: Error, LocalizedError {
         case invalid
         var errorDescription: String? { L("Enter a name (1–160 characters)") }
@@ -423,7 +439,8 @@ extension String {
         // A personal label supplements the recognizable source filename.
         // Index its basename only; private directory names are not content.
         let imageName = item.kind == .image ? (item.originalPath.map { URL(fileURLWithPath: $0).lastPathComponent } ?? item.fileURL?.lastPathComponent ?? "") : ""
-        return [item.displayTitle,imageName,item.metadataTitle ?? "",item.text ?? "",item.note,item.originalURL ?? "",tagNames].joined(separator: " ").searchFolded
+        let fileName = item.kind == .file ? item.fileURL?.lastPathComponent ?? "" : ""
+        return [item.displayTitle,imageName,fileName,item.metadataTitle ?? "",item.text ?? "",item.note,item.originalURL ?? "",tagNames].joined(separator: " ").searchFolded
     }
     private func put(_ item: LibraryRecord) throws {
         let tagNames = try tags(for: item.id).map(\.name).joined(separator: " ")
@@ -467,7 +484,10 @@ extension String {
     }
     func shelfItems(_ kind: LibraryKind) throws -> [LibraryRecord] {
         let order = kind == .link ? "COALESCE(copied,created) DESC,rowid DESC" : "created DESC,rowid DESC"
-        return try LibrarySQL.decode(db.rows("SELECT payload FROM items WHERE kind=? AND shelf=1 AND deleted IS NULL ORDER BY \(order)", [.text(kind.rawValue)]))
+        let values = try LibrarySQL.decode(db.rows("SELECT payload FROM items WHERE kind=? AND shelf=1 AND deleted IS NULL ORDER BY \(order)", [.text(kind.rawValue)]))
+        guard kind == .text, values.contains(where: { $0.readyAt != nil }) else { return values }
+        // Ready texts keep their own places at the front; a new copy never moves them.
+        return values.filter { $0.readyAt != nil }.sorted { ($0.readyAt!, $0.id.uuidString) < ($1.readyAt!, $1.id.uuidString) } + values.filter { $0.readyAt == nil }
     }
     func query(_ query: LibraryQuery, limit: Int = 80, offset: Int = 0) throws -> [LibraryRecord] {
         let (sql, values) = LibrarySQL.query(query, limit: limit, offset: offset, now: now()); return try LibrarySQL.decode(db.rows(sql, values))
@@ -539,7 +559,7 @@ extension String {
     }
     @discardableResult func captureImage(_ url: URL, capturedAt: Date? = nil) throws -> LibraryRecord {
         defer { expire() }
-        if let existing = try LibrarySQL.decode(db.rows("SELECT payload FROM items WHERE path=? AND deleted IS NULL", [.text(url.standardizedFileURL.path)])).first { return existing }
+        if let existing = try LibrarySQL.decode(db.rows("SELECT payload FROM items WHERE path=? AND kind='image' AND deleted IS NULL", [.text(url.standardizedFileURL.path)])).first { return existing }
         guard files.isRegularFile(url) else { throw HistoryFiles.Failure.unsafeFile }
         let date = capturedAt ?? now()
         // The same pixels copied again move the existing item to the front and keep its pin, tags and folders, as on Windows.
@@ -578,6 +598,43 @@ extension String {
         }
         return nil
     }
+    /// Copied files keep their place on disk: a card stores only the location.
+    /// Copying a file again moves its card to the front with its pin, name and folders.
+    @discardableResult func captureFiles(_ urls: [URL]) throws -> [LibraryRecord] {
+        defer { expire() }
+        var seen = Set<String>()
+        let paths = urls.filter(\.isFileURL).map(\.standardizedFileURL.path).filter { seen.insert($0).inserted }.prefix(Self.maximumCopiedFiles)
+        guard !paths.isEmpty else { return [] }
+        let date = now()
+        let captured: [LibraryRecord] = try db.transaction {
+            var front = date
+            if case let .real(newest)? = try db.rows("SELECT created FROM items WHERE kind='file' AND shelf=1 AND deleted IS NULL ORDER BY created DESC,rowid DESC LIMIT 1").first?["created"],
+               date.timeIntervalSince1970 <= newest { front = Date(timeIntervalSince1970: newest.nextUp) }
+            // The first copied file ends up first on the shelf.
+            return try paths.reversed().map { path in
+                var item = try LibrarySQL.decode(db.rows("SELECT payload FROM items WHERE path=? AND kind='file' AND deleted IS NULL LIMIT 1", [.text(path)])).first
+                    ?? LibraryRecord(id: UUID(), kind: .file, createdAt: front, updatedAt: date)
+                item.path = path; item.createdAt = front; item.updatedAt = date; item.onShelf = true
+                item.lastCapturedAt = date; item.lastCopiedAt = date; item.captureRevision = UUID()
+                front = Date(timeIntervalSince1970: front.timeIntervalSince1970.nextUp)
+                try put(item); return item
+            }.reversed()
+        }
+        invalidateShelfUndo(captured.map(\.id)); changed(captured.map(\.id))
+        return captured
+    }
+    /// Turn texts into ready texts, or back into ordinary pinned texts.
+    func setReady(_ ids: [UUID], _ ready: Bool) throws {
+        let values = try records(ids)
+        guard !values.isEmpty, values.allSatisfy({ $0.kind == .text && $0.deletedAt == nil }) else { throw HistoryFiles.Failure.unsafeFile }
+        var date = now()
+        try mutate(ids) { value in
+            guard ready else { value.readyAt = nil; return }
+            if value.readyAt == nil { value.readyAt = date; date = Date(timeIntervalSince1970: date.timeIntervalSince1970.nextUp) }
+            value.favorite = true; value.onShelf = true; value.retainedAt = value.retainedAt ?? self.now()
+        }
+        invalidateShelfUndo(ids)
+    }
     @discardableResult func captureText(_ text: String) throws -> LibraryRecord? {
         defer { expire() }
         guard !text.isEmpty, text.utf8.count <= TextClipboardWatcher.maximumDataBytes else { throw HistoryFiles.Failure.unsafeFile }
@@ -603,6 +660,8 @@ extension String {
                 // Preserve personal organization on the surviving identity.
                 // The old row and its memberships remain recoverable in Trash.
                 current.favorite = current.favorite || duplicate.favorite
+                // The ready text's own wording and place win over the ordinary copy.
+                if current.readyAt == nil, let ready = duplicate.readyAt { current.readyAt = ready; current.text = duplicate.text }
                 if let retained = duplicate.retainedAt { current.retainedAt = current.retainedAt.map { min($0, retained) } ?? retained }
                 if current.title.isEmpty, !duplicate.title.isEmpty { current.title = duplicate.title }
                 if current.note.isEmpty, !duplicate.note.isEmpty { current.note = duplicate.note }
@@ -614,6 +673,8 @@ extension String {
                 canonical = current
             }
             var result = canonical ?? LibraryRecord(id: UUID(), kind: .text, createdAt: date, updatedAt: date)
+            // A copy that differs only in outer line breaks must not reword a ready text.
+            let text = canonical.flatMap { $0.readyAt == nil ? nil : $0.text } ?? text
             if let canonical { textFileRollback = try rewriteMaterializedText(canonical, to: text) }
             var orderedDate = date
             if case let .real(front)? = try db.rows("SELECT created FROM items WHERE kind='text' AND shelf=1 AND deleted IS NULL ORDER BY created DESC,rowid DESC LIMIT 1").first?["created"] {
@@ -644,7 +705,9 @@ extension String {
         changed(affected)
         return captured
     }
-    @discardableResult func captureLink(_ url: URL) throws -> LibraryRecord {
+    /// `scanned` marks a link read from a QR code: it can be a one-time sign-in
+    /// address, so its site is only contacted when the user asks for a preview.
+    @discardableResult func captureLink(_ url: URL, scanned: Bool = false) throws -> LibraryRecord {
         defer { expire() }
         guard let normalized = LinkIdentity.normalized(url) else { throw HistoryFiles.Failure.unsafeFile }
         let date = now()
@@ -668,6 +731,7 @@ extension String {
                 return item
             }
             var item = LibraryRecord(id: UUID(), kind: .link, createdAt: orderedDate, updatedAt: date)
+            if scanned { item.metadataState = LinkMetadataService.scannedState }
             item.originalURL = url.absoluteString; item.normalizedURL = normalized; item.lastCapturedAt = date; item.captureRevision = UUID()
             try put(item)
             return item
@@ -906,7 +970,8 @@ extension String {
     }
     func toggleFavorite(_ ids: [UUID]) throws {
         let pin = try records(ids).contains { !$0.favorite }
-        try mutate(ids) { $0.favorite = pin; if pin && $0.retainedAt == nil { $0.retainedAt = self.now() } }
+        // A ready text is pinned by definition.
+        try mutate(ids) { $0.favorite = pin || $0.readyAt != nil; if pin && $0.retainedAt == nil { $0.retainedAt = self.now() } }
     }
     /// `owning` makes a retained image's file private again. Leaving the shelf, Trash and restore only change
     /// visibility, so they must not fail when a managed copy was deleted outside the app.
@@ -918,7 +983,11 @@ extension String {
     }
     func removeFromShelf(_ ids: [UUID]) throws {
         let values = try records(Array(Set(ids))).filter { $0.onShelf && $0.deletedAt == nil }
-        guard !values.isEmpty else { return }
+            .filter { $0.readyAt == nil }
+        guard !values.isEmpty else {
+            if try records(ids).contains(where: { $0.readyAt != nil && $0.deletedAt == nil }) { throw ReadyTextError.staysOnShelf }
+            return
+        }
         let date = now()
         try mutate(values.map(\.id), owning: false) { $0.onShelf = false; if $0.retainedAt == nil { $0.deletedAt = date; $0.trashRevision = UUID() } }
         shelfRemovalUndo.append(values.map { ShelfRemoval(id: $0.id, removedAt: $0.retainedAt == nil ? date : nil) })
@@ -945,6 +1014,9 @@ extension String {
     private func hasLiveTwin(_ record: LibraryRecord) throws -> Bool {
         guard record.deletedAt != nil else { return false }
         let id = [SQLValue.text(record.id.uuidString)]
+        if record.kind == .file, let path = record.path {
+            return try !db.rows("SELECT 1 FROM items WHERE path=? AND kind='file' AND deleted IS NULL AND shelf=1 AND id<>?", [.text(path)] + id).isEmpty
+        }
         if record.kind == .link, let normalized = record.normalizedURL {
             return try !db.rows("SELECT 1 FROM items WHERE normalized=? AND kind='link' AND deleted IS NULL AND shelf=1 AND id<>?", [.text(normalized)] + id).isEmpty
         }
@@ -1135,7 +1207,8 @@ extension String {
             for value in targets {
                 // Queue the app's own copies in the same write: if moving them
                 // fails now, the queue is retried on the next save or launch.
-                for path in Set([value.path, value.markupBasePath, value.recordingOriginalPath].compactMap { $0 })
+                // A file card points at the user's file, wherever it is; only an image owns its copies.
+                for path in Set((value.kind == .file ? [] : [value.path, value.markupBasePath, value.recordingOriginalPath]).compactMap { $0 })
                 where files.isAppCopy(URL(fileURLWithPath: path)) {
                     try db.execute("INSERT OR IGNORE INTO image_markup_garbage VALUES(?)", [.text(path)])
                 }
@@ -1160,7 +1233,7 @@ extension String {
     /// goes to the system Trash with the app's copies; a failed move is retried
     /// on the next save or launch.
     private func dragFile(of value: LibraryRecord) -> URL? {
-        guard value.kind != .image else { return nil }
+        guard value.kind == .text || value.kind == .link else { return nil }
         let file = files.inbox.appendingPathComponent(value.kind == .text ? "Texts" : "Links", isDirectory: true)
             .appendingPathComponent(value.kind == .text ? "Text \(value.id).txt" : "Link \(value.id).webloc")
         return files.dragFileItem(file) == value.id ? file : nil
@@ -1317,6 +1390,7 @@ extension String {
             guard seen.insert(record.id).inserted, (record.text?.utf8.count ?? 0) <= TextClipboardWatcher.maximumDataBytes,
                   record.note.utf8.count <= TextClipboardWatcher.maximumDataBytes, try item(record.id) == nil else { throw HistoryFiles.Failure.unsafeFile }
             if record.kind == .image { guard let file = record.fileURL, files.isRegularFile(file) else { throw HistoryFiles.Failure.unsafeFile } }
+            if record.kind == .file { guard record.path?.hasPrefix("/") == true else { throw HistoryFiles.Failure.unsafeFile } }
             if record.kind == .link { guard let url = record.linkURL, LinkIdentity.normalized(url) == record.normalizedURL else { throw HistoryFiles.Failure.unsafeFile } }
         }
         try db.transaction { for var record in records { if record.retainedAt != nil { try ensureOwned(&record) }; try put(record) } }; changed()

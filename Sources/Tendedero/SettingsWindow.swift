@@ -29,6 +29,7 @@ final class SettingsModel: ObservableObject {
     var setImages: (Bool) -> Void = { _ in }
     var setTexts: (Bool) -> Void = { _ in }
     var setLinks: (Bool) -> Void = { _ in }
+    var setFiles: (Bool) -> Void = { _ in }
     var setMetadata: (Bool) -> Void = { _ in }
     var setLibraryShortcut: (KeyShortcut?) -> Void = { _ in }
     var recordLibraryShortcut: () -> Void = {}
@@ -224,6 +225,10 @@ private struct SettingsView: View {
                     Toggle(shelf.title, isOn: model.binding(get: { line.presentation.shelves.contains(shelf) }, set: { line.setShelfVisible(shelf, visible: $0) }))
                         .disabled(line.presentation.shelves == [shelf])
                 }
+                Toggle(isOn: model.binding(get: { line.stacksShelves }, set: { line.setStacksShelves($0) })) {
+                    Text(L("Stack shelves on one line"))
+                    Text(L("Images on the left, then files, links and texts, each in its own stack."))
+                }
                 Picker(L("Colors"), selection: model.binding(get: { line.theme }, set: { line.setTheme($0) })) {
                     ForEach(ShelfTheme.allCases, id: \.self) { Text($0.title).tag($0) }
                 }
@@ -256,8 +261,13 @@ private struct SettingsView: View {
                 Toggle(L("Hang copied images"), isOn: model.binding(get: { ClipboardWatcher.isEnabled }, set: model.setImages))
                 Toggle(L("Hang copied text"), isOn: model.binding(get: { TextClipboardWatcher.isEnabled }, set: model.setTexts))
                 Toggle(L("Capture copied links"), isOn: model.binding(get: { LinkHistory.isEnabled }, set: model.setLinks))
+                Toggle(L("Hang copied files"), isOn: model.binding(get: { FileClipboardWatcher.isEnabled }, set: model.setFiles)).disabled(line.library == nil)
+                Toggle(isOn: model.binding(get: { QRLinks.isEnabled }, set: { QRLinks.isEnabled = $0 })) {
+                    Text(L("Add links from QR codes in new images"))
+                    Text(L("Codes are read on this device. The site is not contacted until you ask for a preview."))
+                }.disabled(!LinkHistory.isEnabled || line.library == nil)
             } header: { Text(L("Clipboard")) } footer: {
-                Text(L("Copies are saved locally. Text and link capture is silent. A single web address goes to Links; paragraphs stay as text."))
+                Text(L("Copies are saved locally. Text and link capture is silent. A single web address goes to Links; paragraphs stay as text.") + " " + L("File cards keep the location, not a copy of the file."))
             }
             Section {
                 Toggle(L("Fetch link titles and thumbnails"), isOn: model.binding(get: { LinkMetadataService.isEnabled }, set: model.setMetadata))
@@ -294,7 +304,7 @@ private struct SettingsView: View {
         let cleanupCount = try? line.library?.unsavedHistoryCount(kind: model.historyCleanupKind)
         return Section {
             ForEach(LibraryKind.allCases, id: \.self) { kind in
-                Picker(kind == .image ? L("Images") : kind == .text ? L("Texts") : L("Links"), selection: model.binding(get: { line.retentionDays(for: kind) }, set: { line.setRetentionDays($0, for: kind) })) {
+                Picker(kind.title, selection: model.binding(get: { line.retentionDays(for: kind) }, set: { line.setRetentionDays($0, for: kind) })) {
                     ForEach(ImageHistory.dayChoices, id: \.self) { Text(String(format: L("Keep for %d days"), $0)).tag($0) }
                 }
             }
@@ -303,6 +313,7 @@ private struct SettingsView: View {
                 Text(L("Images")).tag(LibraryKind.image as LibraryKind?)
                 Text(L("Texts")).tag(LibraryKind.text as LibraryKind?)
                 Text(L("Links")).tag(LibraryKind.link as LibraryKind?)
+                Text(L("Files")).tag(LibraryKind.file as LibraryKind?)
             }
             if let count = cleanupCount {
                 Text(String(format: L("%d unsaved copies"), count)).font(.caption).foregroundStyle(.secondary)

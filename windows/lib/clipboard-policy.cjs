@@ -92,7 +92,7 @@ async function representation(entries,format){
 }
 
 // With link capture off a standalone URL is ordinary text, as on macOS.
-async function readClipboardContent({clipboard,sequence,marker,plainURL,captureLinks=true}){
+async function readClipboardContent({clipboard,sequence,marker,plainURL,captureLinks=true,readFiles=null}){
   let before;try{before=await sequence();}catch{return null;}if(!validSequence(before))return null;
   const current=async()=>{try{return await sequence()===before;}catch{return false;}};
   const entries=await clipboard.read();
@@ -111,6 +111,12 @@ async function readClipboardContent({clipboard,sequence,marker,plainURL,captureL
   }}
   if(owned)return null;
   if(!await current())return changed;
+  // Explorer offers files without plain text; Chromium lists a file copy as a URI list.
+  if(readFiles&&(entries.some(item=>item.types.includes('text/uri-list'))||!entries.some(item=>item.types.includes('text/plain')||item.types.includes('image/png')))){
+    const files=await readFiles();
+    if(!await current())return changed;
+    if(files.length)return{kind:'file',value:files,sequence:before,owned:false,fingerprint:'file:'+crypto.createHash('sha256').update(files.join('\0')).digest('hex')};
+  }
   const image=entries.find(item=>item.types.includes('image/png'));
   let kind,value,bytes;
   if(image){

@@ -128,13 +128,14 @@ private enum NameAndPinFailure: Error, LocalizedError {
 
     private func load(_ record: LibraryRecord) {
         nameField.stringValue = record.title
-        let kind = record.kind == .image ? L("Image") : record.kind == .text ? L("Text") : L("Link")
+        let kind = record.kind.itemTitle
         let detail: String
         if !record.title.isEmpty { detail = record.title }
         else {
             switch record.kind {
             case .text: detail = L("Untitled note")
             case .image: detail = record.exportFileName ?? L("Image")
+            case .file: detail = record.displayTitle
             case .link:
                 let host = record.linkURL?.host ?? L("Link")
                 let title = record.metadataTitle?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""

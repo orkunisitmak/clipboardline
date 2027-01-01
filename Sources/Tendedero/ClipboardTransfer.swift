@@ -4,8 +4,8 @@ import AppKit
 /// pasteboard; constructing these objects never reads the system clipboard.
 @MainActor enum ClipboardTransfer {
     enum Failure: Error, LocalizedError {
-        case unreadableImage, tooLarge
-        var errorDescription: String? { self == .tooLarge ? L("This selection is too large to copy; select fewer items") : L("Selected files could not be read; nothing was copied") }
+        case unreadableImage, tooLarge, missingFile
+        var errorDescription: String? { self == .missingFile ? L("The file was moved or deleted; nothing was copied") : self == .tooLarge ? L("This selection is too large to copy; select fewer items") : L("Selected files could not be read; nothing was copied") }
     }
     /// A stored image is copied at any size the shelf accepted; only the clipboard payload is bounded.
     private static let maximumPayloadBytes = 128 * 1024 * 1024
@@ -43,6 +43,15 @@ import AppKit
             guard total <= maximumPayloadBytes else { throw Failure.tooLarge }
             let item = NSPasteboardItem()
             item.setData(png, forType: .png)
+            item.setString(url.absoluteString, forType: .fileURL)
+            return item
+        }
+    }
+    /// The files themselves, as Finder copies them. A missing one leaves the clipboard as it was.
+    static func fileItems(_ urls: [URL]) throws -> [NSPasteboardItem] {
+        guard urls.allSatisfy({ FileManager.default.fileExists(atPath: $0.path) }) else { throw Failure.missingFile }
+        return urls.map { url in
+            let item = NSPasteboardItem()
             item.setString(url.absoluteString, forType: .fileURL)
             return item
         }

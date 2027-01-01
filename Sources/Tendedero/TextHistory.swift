@@ -11,16 +11,19 @@ final class TextHistory: ObservableObject {
         var pinned: Bool
         /// User label; the clipboard value remains in `text` unchanged.
         var title: String? = nil
+        /// Ready texts lead the shelf and stay there.
+        var ready: Bool? = nil
 
         static func == (lhs: Entry, rhs: Entry) -> Bool {
             lhs.id == rhs.id && lhs.capturedAt == rhs.capturedAt && lhs.pinned == rhs.pinned
-                && lhs.title == rhs.title && lhs.text.utf8.elementsEqual(rhs.text.utf8)
+                && lhs.title == rhs.title && lhs.ready == rhs.ready && lhs.text.utf8.elementsEqual(rhs.text.utf8)
         }
     }
     @Published private(set) var entries: [Entry] = [] { didSet { invalidateDisplayProjection() } }
     @Published var favoritesOnly = false { didSet { if favoritesOnly != oldValue { invalidateDisplayProjection() } } }
     @Published private(set) var searchMatchingIDs: Set<UUID>? { didSet { invalidateDisplayProjection() } }
     @Published var scrollOffset: CGFloat = 0
+    @Published private(set) var stackTop = StackTop()
     @Published var focusedID: UUID?
     @Published private(set) var selectedIDs = Set<UUID>() { didSet { if selectedIDs != oldValue { cachedSelectedEntries = nil } } }
     @Published private(set) var selecting = false
@@ -99,7 +102,7 @@ final class TextHistory: ObservableObject {
     private func reloadFromLibrary() {
         guard let library else { return }
         do {
-            let updated = try library.shelfItems(.text).map { Entry(id: $0.id, text: $0.text ?? "", capturedAt: $0.createdAt, pinned: $0.favorite, title: $0.shelfName) }
+            let updated = try library.shelfItems(.text).map { Entry(id: $0.id, text: $0.text ?? "", capturedAt: $0.createdAt, pinned: $0.favorite, title: $0.shelfName, ready: $0.readyAt == nil ? nil : true) }
             if updated != entries { entries = updated; sanitizeFocus() }
         }
         catch { notice = L("Library could not be saved or opened") }
@@ -108,7 +111,7 @@ final class TextHistory: ObservableObject {
     private func safeFolder() -> Bool { folder.resolvingSymlinksInPath().path == folder.path }
     @discardableResult
     func add(_ text: String) -> Bool {
-        if let library { do { guard try library.captureText(text) != nil else { return false }; scrollOffset = 0; return true } catch { notice = error.localizedDescription; return false } }
+        if let library { do { guard try library.captureText(text) != nil else { return false }; scrollOffset = 0; showStackStart(); return true } catch { notice = error.localizedDescription; return false } }
         guard writable, !text.isEmpty, text.utf8.count <= TextClipboardWatcher.maximumDataBytes else { return false }
         let identity = TextIdentity.key(text)
         let matching = entries.filter { TextIdentity.key($0.text).utf8.elementsEqual(identity.utf8) }
@@ -136,7 +139,7 @@ final class TextHistory: ObservableObject {
                 return false
             }
         } catch { notice = L("Could not save text history"); return false }
-        entries = proposed; scrollOffset = 0; sanitizeFocus()
+        entries = proposed; scrollOffset = 0; showStackStart(); sanitizeFocus()
         return true
     }
     private func rewriteMaterializedText(_ previous: Entry, to text: String) throws -> (url: URL, data: Data)? {
@@ -159,6 +162,10 @@ final class TextHistory: ObservableObject {
         proposed[index].pinned.toggle()
         if save(proposed) { entries = proposed }
         sanitizeFocus()
+    }
+    func setReady(_ ids: [UUID], _ ready: Bool) {
+        guard let library, !ids.isEmpty else { return }
+        do { try library.setReady(ids, ready) } catch { notice = error.localizedDescription }
     }
     @discardableResult func updateText(_ id: UUID, to text: String) -> Bool {
         if let library { do { try library.update(id) { $0.text = text }; return true } catch { notice = L("Could not save text history"); return false } }
@@ -184,7 +191,7 @@ final class TextHistory: ObservableObject {
         } catch { notice = L("Could not save text history"); return false }
     }
     func setFavoritesOnly(_ value: Bool) {
-        favoritesOnly = value; scrollOffset = 0; cancelSelection()
+        favoritesOnly = value; scrollOffset = 0; showStackStart(); cancelSelection()
     }
     func cancelSelection() {
         if !selectedIDs.isEmpty { selectedIDs.removeAll() }
@@ -205,12 +212,19 @@ final class TextHistory: ObservableObject {
             if !selectedIDs.insert(id).inserted { selectedIDs.remove(id) }; selectionAnchor = id
         } else if !preservingSelection || !selectedIDs.contains(id) { selectedIDs = [id]; selectionAnchor = id }
         focusedID = id; if extending || toggle { selecting = true }
+        revealInStack(index, keepingOthers: extending || toggle, width: width)
         let left = Layout.x(index: index) - Layout.cardWidth / 2
         if left < scrollOffset { scrollOffset = max(0, left - Layout.edgePadding) }
         if left + Layout.cardWidth > scrollOffset + width { scrollOffset = left + Layout.cardWidth + Layout.edgePadding - width }
         scroll(0, width: width)
         return true
     }
+    func revealInStack(_ index: Int, keepingOthers: Bool = false, width: CGFloat) {
+        guard Layout.stackZones > 0 else { return }
+        let next = stackTop.revealing(index, in: displayEntries, keepingOthers: keepingOthers, depth: Layout.stackDepth(width: width))
+        if next != stackTop { stackTop = next }
+    }
+    func showStackStart() { if stackTop != StackTop() { stackTop = StackTop() } }
     func moveSelection(_ delta: Int, width: CGFloat, extending: Bool = false) {
         let displayed = displayEntries
         guard !displayed.isEmpty else { return }

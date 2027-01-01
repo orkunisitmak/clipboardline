@@ -45,15 +45,17 @@ final class LineKeyboard {
     let onTextCopy: (UUID) -> Void
     let onTextPreview: (UUID) -> Void
     let onLinkPreview: (UUID) -> Void
+    let onFilePreview: (UUID) -> Void
     let onCopyAndClose: (() -> Void)?
 
     init(line: Line, onCopy: @escaping (UUID) -> Void, onPreview: @escaping (UUID) -> Void,
          onClose: @escaping () -> Void, onTextCopy: @escaping (UUID) -> Void = { _ in },
          onTextPreview: @escaping (UUID) -> Void = { _ in }, onLinkPreview: @escaping (UUID) -> Void = { _ in },
+         onFilePreview: @escaping (UUID) -> Void = { _ in },
          onCopyAndClose: (() -> Void)? = nil) {
         self.line = line; self.onCopy = onCopy; self.onPreview = onPreview; self.onClose = onClose
         self.onTextCopy = onTextCopy; self.onTextPreview = onTextPreview
-        self.onLinkPreview = onLinkPreview
+        self.onLinkPreview = onLinkPreview; self.onFilePreview = onFilePreview
         self.onCopyAndClose = onCopyAndClose
     }
     func handle(_ event: NSEvent) -> Bool {
@@ -75,6 +77,7 @@ final class LineKeyboard {
         case .switchShelf: line.switchShelf()
         case .selectAll: line.selectAllActive()
         case .pin: line.pinActiveSelection()
+        case .readyText: if line.activeShelf == .texts { line.toggleReadyTexts(line.activeActionIDs) }
         case .pinToFolder: if !line.activeIDs.isEmpty { line.onPinToFolderRequested?(Array(line.activeIDs)) }
         case .nameAndPin:
             // Snapshot visible order before names or pins can change filtering.
@@ -86,13 +89,13 @@ final class LineKeyboard {
         case .trash: line.onTrashRequested?()
         case .removeFromLine: line.removeActiveSelectionFromShelf()
         case .undoRemoveFromLine: line.undoShelfRemoval()
-        case .toggleLinks, .toggleTexts, .toggleImages:
-            let shelf: Shelf = action == .toggleLinks ? .links : action == .toggleTexts ? .texts : .images
+        case .toggleLinks, .toggleTexts, .toggleImages, .toggleFiles:
+            let shelf: Shelf = action == .toggleLinks ? .links : action == .toggleFiles ? .files : action == .toggleTexts ? .texts : .images
             if !line.toggleShelf(shelf) { onClose() }
         case .copy:
             if let event, (event.keyCode == 36 || event.keyCode == 76), event.modifierFlags.intersection([.command, .control, .option, .shift]).isEmpty {
                 if let onCopyAndClose { onCopyAndClose() }
-                else if line.activeShelf == .links { line.links.copySelection() }
+                else if let records = line.records(on: line.activeShelf) { records.copySelection() }
                 else if line.activeShelf == .texts { if let id = line.texts.focusedID { onTextCopy(id) } }
                 else if let id = line.focusedID { onCopy(id) }
             } else { line.copySelection() }
@@ -102,12 +105,12 @@ final class LineKeyboard {
                 line.markup(id)
             }
         case .preview:
-            if line.activeShelf == .links { if let id = line.links.focusedID { onLinkPreview(id) } }
+            if let records = line.records(on: line.activeShelf) { if let id = records.focusedID { line.activeShelf == .files ? onFilePreview(id) : onLinkPreview(id) } }
             else if line.activeShelf == .texts { if let id = line.texts.focusedID { onTextPreview(id) } }
             else if let id = line.focusedID { onPreview(id) }
         case .close:
             if line.closeShelfSearch() { return true }
-            if line.activeShelf == .links { line.links.cancelSelection() }
+            if let records = line.records(on: line.activeShelf) { records.cancelSelection() }
             else if line.activeShelf == .texts { line.texts.cancelSelection() }
             else { line.cancelSelection() }; onClose()
         case .first, .last: line.moveToShelfBoundary(last: action == .last)
@@ -116,7 +119,7 @@ final class LineKeyboard {
         case .previous, .next, .extendPrevious, .extendUp, .extendNext, .extendDown:
             let delta = [.previous, .extendPrevious, .extendUp].contains(action) ? -1 : 1
             let extending = [.extendPrevious, .extendUp, .extendNext, .extendDown].contains(action)
-            if line.activeShelf == .links { line.links.moveSelection(delta, width: line.viewportWidth, extending: extending) }
+            if let records = line.records(on: line.activeShelf) { records.moveSelection(delta, width: line.viewportWidth, extending: extending) }
             else if line.activeShelf == .texts { line.texts.moveSelection(delta, width: line.viewportWidth, extending: extending) }
             else { line.moveSelection(delta, extending: extending) }
         default: return false
