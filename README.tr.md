@@ -156,6 +156,7 @@ Bunlar macOS tablosundan ayrı Windows varsayılanlarıdır. Command yerine Cont
 | `Ctrl+F` | Kütüphane aramasını odakla | Yalnız kütüphanede gezinirken. Yerel düzenleme alanları kendi kısayollarını korur. |
 | `Ctrl+0 / Ctrl+1 / Ctrl+2 / Ctrl+3` | Tümü / görsel / metin / link | Yalnız kütüphane tür filtreleri. |
 | `Ctrl+K` | Eylemler’i aç | Askılar, kütüphane, önizlemeler ve Ayarlar; değiştirici tuşlu kısayol metin önizlemesini düzenlerken de çalışır. Yazarak ara; ↑/↓ seç; Enter çalıştır; Esc kapat. |
+| `Ctrl+,` | Ayarları aç | Askılar, kütüphane ve önizlemeler; Ayarlar → Klavye kısayolları bölümünden yeniden kaydedilebilir veya kapatılabilir. |
 | `Enter / ↑ / ↓ / Esc (arama)` | Aramadan sonuçlara geç / aramayı kapat | Enter veya oklar sonuçları odaklar; kopyalamak için yeniden Enter. Esc sorguyu temizler ve askı aramasını kapatır. |
 
 ### Windows · Kopyalama, düzenleme ve kurtarma

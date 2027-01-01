@@ -22,6 +22,17 @@ Settings can record or switch off each global action. A rejected replacement
 keeps any previously working registration; copy-latest preserves the external
 application's focus and copies the rendered image without opening the shelves.
 
+## Windows-only settings and shortcut
+
+Windows Settings currently own three `nativeExceptions` entries in
+[`contracts/shelf-behavior.json`](../contracts/shelf-behavior.json): the system
+screenshot import switch, the shelf appearance controls (Card size plus Image
+cards, Text cards, Card spacing and Line style in Settings → General) and the
+local `Ctrl+,` shortcut that opens Settings while browsing. macOS keeps its
+fixed shelf metrics and opens Settings from the window controls; a matching
+macOS settings surface and a `Command+,` recorder row can follow without
+changing the shared selection, navigation or copy/paste scenarios.
+
 ## Executable shelf contract
 
 [`contracts/shelf-behavior.json`](../contracts/shelf-behavior.json) is the shared,

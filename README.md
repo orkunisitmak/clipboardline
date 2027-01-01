@@ -156,6 +156,7 @@ These are the Windows defaults, separate from the macOS table. Control replaces 
 | `Ctrl+F` | Focus Library search | Library browsing only. Native editing fields keep their shortcuts. |
 | `Ctrl+0 / Ctrl+1 / Ctrl+2 / Ctrl+3` | All / images / text / links | Library type filters only. |
 | `Ctrl+K` | Open Actions | Shelves, Library, previews and Settings, including text-preview editing with the modified shortcut. Type to filter; ↑/↓ choose; Enter runs; Esc closes. |
+| `Ctrl+,` | Open Settings | Shelves, Library and previews; recorded and disableable in Settings → Keyboard shortcuts. |
 | `Enter / ↑ / ↓ / Esc in search` | Leave or close search | Enter or arrows focus results; press Enter again to copy. Esc clears the query and closes shelf search. |
 
 ### Windows · Copy, organize and recover

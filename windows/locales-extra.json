@@ -336,7 +336,18 @@
     "Choose another combination in Settings.": "Parametrlərdə başqa düymə kombinasiyası seçin.",
     "Shortcut %@ is unavailable. %@": "%@ qısayolu əlçatan deyil. %@",
     "They cannot be restored.": "Onları bərpa etmək olmaz.",
-    "Peek briefly without taking focus when a new image or screenshot arrives.": "Yeni şəkil və ya ekran görüntüsü gəldikdə fokusu almadan qısa göstər."
+    "Peek briefly without taking focus when a new image or screenshot arrives.": "Yeni şəkil və ya ekran görüntüsü gəldikdə fokusu almadan qısa göstər.",
+    "Image cards": "Şəkil kartları",
+    "Text cards": "Mətn kartları",
+    "Card spacing": "Kart boşluğu",
+    "Line style": "Xətt stili",
+    "Short": "Qısa",
+    "Tall": "Uzun",
+    "Tight": "Dar",
+    "Spacious": "Geniş",
+    "Curved": "Əyri",
+    "Straight": "Düz",
+    "Hidden": "Gizli"
   },
   "en": {
     "Automatic link metadata needs a named host.": "Automatic link metadata needs a named host.",
@@ -675,7 +686,18 @@
     "Choose another combination in Settings.": "Choose another combination in Settings.",
     "Shortcut %@ is unavailable. %@": "Shortcut %@ is unavailable. %@",
     "They cannot be restored.": "They cannot be restored.",
-    "Peek briefly without taking focus when a new image or screenshot arrives.": "Peek briefly without taking focus when a new image or screenshot arrives."
+    "Peek briefly without taking focus when a new image or screenshot arrives.": "Peek briefly without taking focus when a new image or screenshot arrives.",
+    "Image cards": "Image cards",
+    "Text cards": "Text cards",
+    "Card spacing": "Card spacing",
+    "Line style": "Line style",
+    "Short": "Short",
+    "Tall": "Tall",
+    "Tight": "Tight",
+    "Spacious": "Spacious",
+    "Curved": "Curved",
+    "Straight": "Straight",
+    "Hidden": "Hidden"
   },
   "es": {
     "Automatic link metadata needs a named host.": "Los metadatos automáticos de enlaces requieren un nombre de host.",
@@ -1014,7 +1036,18 @@
     "Choose another combination in Settings.": "Elige otra combinación en Ajustes.",
     "Shortcut %@ is unavailable. %@": "El atajo %@ no está disponible. %@",
     "They cannot be restored.": "No se podrán recuperar.",
-    "Peek briefly without taking focus when a new image or screenshot arrives.": "Muestra brevemente la vista previa sin quitar el foco cuando llega una imagen o captura."
+    "Peek briefly without taking focus when a new image or screenshot arrives.": "Muestra brevemente la vista previa sin quitar el foco cuando llega una imagen o captura.",
+    "Image cards": "Tarjetas de imagen",
+    "Text cards": "Tarjetas de texto",
+    "Card spacing": "Espaciado de tarjetas",
+    "Line style": "Estilo de línea",
+    "Short": "Corto",
+    "Tall": "Alto",
+    "Tight": "Estrecho",
+    "Spacious": "Amplio",
+    "Curved": "Curvado",
+    "Straight": "Recto",
+    "Hidden": "Oculto"
   },
   "fr": {
     "Automatic link metadata needs a named host.": "Les métadonnées automatiques des liens nécessitent un nom d’hôte.",
@@ -1353,7 +1386,18 @@
     "Choose another combination in Settings.": "Choisissez une autre combinaison dans Réglages.",
     "Shortcut %@ is unavailable. %@": "Le raccourci %@ n’est pas disponible. %@",
     "They cannot be restored.": "Ils ne pourront pas être restaurés.",
-    "Peek briefly without taking focus when a new image or screenshot arrives.": "Affiche un bref aperçu sans prendre le focus lorsqu’une image ou une capture arrive."
+    "Peek briefly without taking focus when a new image or screenshot arrives.": "Affiche un bref aperçu sans prendre le focus lorsqu’une image ou une capture arrive.",
+    "Image cards": "Cartes d'image",
+    "Text cards": "Cartes de texte",
+    "Card spacing": "Espacement des cartes",
+    "Line style": "Style de ligne",
+    "Short": "Court",
+    "Tall": "Haut",
+    "Tight": "Étroit",
+    "Spacious": "Spacieux",
+    "Curved": "Courbe",
+    "Straight": "Droit",
+    "Hidden": "Masqué"
   },
   "ja": {
     "Automatic link metadata needs a named host.": "リンクのメタデータを自動取得するにはホスト名が必要です。",
@@ -1692,7 +1736,18 @@
     "Choose another combination in Settings.": "設定で別のキーの組み合わせを選択してください。",
     "Shortcut %@ is unavailable. %@": "ショートカット %@ は使用できません。%@",
     "They cannot be restored.": "元に戻すことはできません。",
-    "Peek briefly without taking focus when a new image or screenshot arrives.": "新しい画像やスクリーンショットが届いたとき、フォーカスを奪わずに少しだけ表示します。"
+    "Peek briefly without taking focus when a new image or screenshot arrives.": "新しい画像やスクリーンショットが届いたとき、フォーカスを奪わずに少しだけ表示します。",
+    "Image cards": "画像カード",
+    "Text cards": "テキストカード",
+    "Card spacing": "カードの間隔",
+    "Line style": "ラインのスタイル",
+    "Short": "短い",
+    "Tall": "長い",
+    "Tight": "狭い",
+    "Spacious": "広い",
+    "Curved": "曲線",
+    "Straight": "直線",
+    "Hidden": "非表示"
   },
   "ko": {
     "Automatic link metadata needs a named host.": "자동 링크 메타데이터를 가져오려면 호스트 이름이 필요합니다.",
@@ -2031,7 +2086,18 @@
     "Choose another combination in Settings.": "설정에서 다른 키 조합을 선택하세요.",
     "Shortcut %@ is unavailable. %@": "단축키 %@을(를) 사용할 수 없습니다. %@",
     "They cannot be restored.": "복구할 수 없습니다.",
-    "Peek briefly without taking focus when a new image or screenshot arrives.": "새 이미지나 스크린샷이 도착하면 포커스를 뺏지 않고 잠시 표시합니다."
+    "Peek briefly without taking focus when a new image or screenshot arrives.": "새 이미지나 스크린샷이 도착하면 포커스를 뺏지 않고 잠시 표시합니다.",
+    "Image cards": "이미지 카드",
+    "Text cards": "텍스트 카드",
+    "Card spacing": "카드 간격",
+    "Line style": "선 스타일",
+    "Short": "짧음",
+    "Tall": "높음",
+    "Tight": "좁음",
+    "Spacious": "넓음",
+    "Curved": "곡선",
+    "Straight": "직선",
+    "Hidden": "숨김"
   },
   "pt-BR": {
     "Automatic link metadata needs a named host.": "Os metadados automáticos de links exigem um nome de host.",
@@ -2370,7 +2436,18 @@
     "Choose another combination in Settings.": "Escolha outra combinação em Configurações.",
     "Shortcut %@ is unavailable. %@": "O atalho %@ não está disponível. %@",
     "They cannot be restored.": "Eles não poderão ser restaurados.",
-    "Peek briefly without taking focus when a new image or screenshot arrives.": "Exibe uma prévia rápida sem tirar o foco quando uma nova imagem ou captura chegar."
+    "Peek briefly without taking focus when a new image or screenshot arrives.": "Exibe uma prévia rápida sem tirar o foco quando uma nova imagem ou captura chegar.",
+    "Image cards": "Cartões de imagem",
+    "Text cards": "Cartões de texto",
+    "Card spacing": "Espaçamento dos cartões",
+    "Line style": "Estilo de linha",
+    "Short": "Curto",
+    "Tall": "Alto",
+    "Tight": "Apertado",
+    "Spacious": "Espaçoso",
+    "Curved": "Curvo",
+    "Straight": "Reto",
+    "Hidden": "Oculto"
   },
   "tr": {
     "Automatic link metadata needs a named host.": "Link meta verisinin otomatik alınması için bir ana makine adı gerekir.",
@@ -2709,7 +2786,18 @@
     "Choose another combination in Settings.": "Ayarlar'dan başka bir kısayol birleşimi seçin.",
     "Shortcut %@ is unavailable. %@": "%@ kısayolu kullanılamıyor. %@",
     "They cannot be restored.": "Geri getirilemezler.",
-    "Peek briefly without taking focus when a new image or screenshot arrives.": "Yeni bir görsel veya ekran görüntüsü geldiğinde odak çalmadan kısaca önizle."
+    "Peek briefly without taking focus when a new image or screenshot arrives.": "Yeni bir görsel veya ekran görüntüsü geldiğinde odak çalmadan kısaca önizle.",
+    "Image cards": "Görsel kartları",
+    "Text cards": "Metin kartları",
+    "Card spacing": "Kart aralığı",
+    "Line style": "Çizgi stili",
+    "Short": "Kısa",
+    "Tall": "Uzun",
+    "Tight": "Sıkı",
+    "Spacious": "Ferah",
+    "Curved": "Eğri",
+    "Straight": "Düz",
+    "Hidden": "Gizli"
   },
   "zh-Hans": {
     "Automatic link metadata needs a named host.": "自动获取链接元数据需要主机名。",
@@ -3048,6 +3136,17 @@
     "Choose another combination in Settings.": "请在“设置”中选择其他按键组合。",
     "Shortcut %@ is unavailable. %@": "快捷键 %@ 不可用。%@",
     "They cannot be restored.": "这些项目将无法恢复。",
-    "Peek briefly without taking focus when a new image or screenshot arrives.": "有新图片或截图到达时短暂预览，不抢占焦点。"
+    "Peek briefly without taking focus when a new image or screenshot arrives.": "有新图片或截图到达时短暂预览，不抢占焦点。",
+    "Image cards": "图片卡片",
+    "Text cards": "文本卡片",
+    "Card spacing": "卡片间距",
+    "Line style": "线条样式",
+    "Short": "短",
+    "Tall": "高",
+    "Tight": "紧凑",
+    "Spacious": "宽松",
+    "Curved": "曲线",
+    "Straight": "直线",
+    "Hidden": "隐藏"
   }
 }
