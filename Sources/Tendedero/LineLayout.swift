@@ -7,6 +7,8 @@ enum Layout {
     }
     // One layout per application. The model persists this in its injected suite.
     static var size: Size = .medium
+    /// Piles sharing one rope; 0 while every shelf has its own row.
+    static var stackZones = 0
     static var maximumRowHeight = CGFloat.greatestFiniteMagnitude
     static var scale: CGFloat { min(size.scale, max(0.6, (maximumRowHeight - 98) / 104)) }
     static var photoMaxHeight: CGFloat { floor(104 * scale) }

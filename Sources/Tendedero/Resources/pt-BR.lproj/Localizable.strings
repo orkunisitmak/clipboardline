@@ -550,3 +550,5 @@
 "Empty Trash…" = "Esvaziar Lixeira…";
 "They cannot be restored. Copies the app made go to the Mac’s Trash; original files elsewhere stay where they are." = "Eles não poderão ser restaurados. As cópias feitas pelo app vão para o Lixo do Mac; os arquivos originais em outros locais continuam onde estão.";
 "Trash is empty" = "A Lixeira está vazia";
+"Stack shelves on one line" = "Empilhar as prateleiras em uma só corda";
+"Images on the left, links in the middle and texts on the right, each in its own stack." = "Imagens à esquerda, links no centro e textos à direita, cada um em sua própria pilha.";

@@ -23,6 +23,7 @@ Images, text and links, close at hand. Keep recent copies on three shelves, save
 | Feature | What it does |
 | --- | --- |
 | **Three independent shelves** | Browse Images, Texts and Links as separate horizontal rows. Toggle each row, switch the active shelf, filter pinned items and scroll through older copies. Opening selects only the first available image; if Images is hidden or empty, the first available item in the next visible shelf is selected. |
+| **One stacked line** | Turn on **Settings → General → Stack shelves on one line** to share a single rope: images on the left, links in the middle and texts on the right, each in its own stack with the newest card on top. ←/→ browse a stack, ↑/↓ or Tab move between stacks. |
 | **Screenshot and clipboard capture** | Handle screenshots instantly, watch up to three additional image folders, and optionally collect copied images or text. Clipboard image and text collection are independent opt-ins. Text and link copies arrive silently without opening the shelves. |
 | **A local Library** | A normal resizable window with grid and column-based list views, a folder/tag sidebar and an auto-saving editable inspector. Create notes, edit titles and content, and organize images, text and links together. Full screen is optional. |
 | **Pin, name, file and tag** | Pin and favorite are one action. Pins, folder membership or tags retain an item beyond ordinary history expiry. Use nested virtual folders and multiple tags; name-and-pin supports a sequential batch workflow. |

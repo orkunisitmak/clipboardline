@@ -550,3 +550,5 @@
 "Empty Trash…" = "Vider la corbeille…";
 "They cannot be restored. Copies the app made go to the Mac’s Trash; original files elsewhere stay where they are." = "Ils ne pourront pas être restaurés. Les copies créées par l’app vont dans la Corbeille du Mac ; les fichiers originaux situés ailleurs restent en place.";
 "Trash is empty" = "La corbeille est vide";
+"Stack shelves on one line" = "Empiler les étagères sur une seule corde";
+"Images on the left, links in the middle and texts on the right, each in its own stack." = "Images à gauche, liens au centre et textes à droite, chacun dans sa propre pile.";

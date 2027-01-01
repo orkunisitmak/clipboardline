@@ -550,3 +550,5 @@
 "Empty Trash…" = "Zibil qutusunu boşalt…";
 "They cannot be restored. Copies the app made go to the Mac’s Trash; original files elsewhere stay where they are." = "Onları bərpa etmək olmaz. Tətbiqin yaratdığı nüsxələr Mac-in Zibil qutusuna gedir; başqa yerlərdəki orijinal fayllar yerində qalır.";
 "Trash is empty" = "Zibil qutusu boşdur";
+"Stack shelves on one line" = "Asılqanları bir ipdə topla";
+"Images on the left, links in the middle and texts on the right, each in its own stack." = "Şəkillər solda, keçidlər ortada, mətnlər sağda; hər biri öz dəstəsində.";

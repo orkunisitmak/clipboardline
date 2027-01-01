@@ -3,34 +3,33 @@ import SwiftUI
 struct LinkShelfView: View {
     let line: Line
     @ObservedObject var links: LinkHistory
-    let width: CGFloat
+    let span: ShelfSpan
     var body: some View {
-        LinkShelfContents(line: line, links: links, width: width, renderState: ShelfRenderState(line: line, shelf: .links)).equatable()
+        LinkShelfContents(line: line, links: links, span: span, renderState: ShelfRenderState(line: line, shelf: .links)).equatable()
     }
 }
 
 private struct LinkShelfContents: View, Equatable {
     let line: Line
     @ObservedObject var links: LinkHistory
-    let width: CGFloat
+    let span: ShelfSpan
     let renderState: ShelfRenderState
     static func == (lhs: Self, rhs: Self) -> Bool {
-        lhs.line === rhs.line && lhs.links === rhs.links && lhs.width == rhs.width && lhs.renderState == rhs.renderState
+        lhs.line === rhs.line && lhs.links === rhs.links && lhs.span == rhs.span && lhs.renderState == rhs.renderState
     }
     var body: some View {
         let entries = links.displayEntries
         let quickNumbers = Dictionary(uniqueKeysWithValues: renderState.quickIDs.enumerated().map { ($0.element, $0.offset + 1) })
-        let range = Layout.visibleRange(count: entries.count, width: width, offset: links.scrollOffset)
-        let payload = range.map { VisibleLinkPayload(id: entries[$0].id, thumbnailPath: entries[$0].thumbnailPath) }
+        let slots = span.slots(count: entries.count, offset: links.scrollOffset, top: links.stackTop.index(in: entries))
+        let payload = slots.map { VisibleLinkPayload(id: entries[$0.index].id, thumbnailPath: entries[$0.index].thumbnailPath) }
         ZStack(alignment: .topLeading) {
             if entries.isEmpty {
                 Text(renderState.searchActive ? L("No matching items") : links.favoritesOnly ? L("No matching items") + " · " + renderState.pinnedHint : L("Copied web addresses appear here when link capture is enabled"))
-                    .font(.system(size: 12)).padding(9).background(.regularMaterial, in: Capsule()).position(x: width / 2, y: 95)
+                    .font(.system(size: 12)).padding(9).background(.regularMaterial, in: Capsule()).multilineTextAlignment(.center).frame(maxWidth: span.width - 24).position(x: span.width / 2, y: 95)
             }
-            ForEach(range.map { (index: $0, entry: entries[$0]) }, id: \.entry.id) { index, entry in
+            ForEach(slots.map { (x: $0.x, entry: entries[$0.index]) }, id: \.entry.id) { x, entry in
                 LinkCard(entry: entry, line: line, links: links, renderState: renderState, quickNumber: quickNumbers[entry.id])
-                    .position(x: Layout.x(index: index, scrollOffset: links.scrollOffset),
-                        y: Layout.ropeY(x: Layout.x(index: index, scrollOffset: links.scrollOffset), width: width) - Layout.pinAbove + (18 + 112 * Layout.scale) / 2)
+                    .position(x: x, y: span.ropeY(x) - Layout.pinAbove + (18 + 112 * Layout.scale) / 2)
             }
         }.onAppear { requestThumbnails(payload) }
             .onChange(of: payload) { _, value in requestThumbnails(value) }
@@ -63,6 +62,7 @@ private struct LinkCard: View {
             }.padding(8 * Layout.scale).padding(.top, 12 * Layout.scale).frame(width: Layout.cardWidth, alignment: .leading)
                 .background(.regularMaterial, in: RoundedRectangle(cornerRadius: Frame.radius))
                 .background(renderState.theme.wash(.links), in: RoundedRectangle(cornerRadius: Frame.radius))
+                .overlay(RoundedRectangle(cornerRadius: Frame.radius).strokeBorder(Color.primary.opacity(renderState.stacked ? 0.28 : 0), lineWidth: 1))
                 .overlay(RoundedRectangle(cornerRadius: Frame.radius).strokeBorder(links.selectedIDs.contains(entry.id) ? Color.accentColor : .clear, lineWidth: 3))
                 .overlay(alignment: .topLeading) { Image(systemName: "xmark").font(.system(size: 8, weight: .bold)).frame(width: 20, height: 20).glassFrame(circle: true).padding(3).opacity(hovering ? 1 : 0).allowsHitTesting(false) }
                 .overlay(alignment: .topTrailing) { FavoriteBadge(pinned: entry.favorite, visible: hovering || links.focusedID == entry.id) }

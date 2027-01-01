@@ -550,3 +550,5 @@
 "Empty Trash…" = "清倒废纸篓…";
 "They cannot be restored. Copies the app made go to the Mac’s Trash; original files elsewhere stay where they are." = "这些项目将无法恢复。App 创建的副本会移到 Mac 的废纸篓；其他位置的原始文件保持不变。";
 "Trash is empty" = "废纸篓为空";
+"Stack shelves on one line" = "将各挂架叠放在一条绳上";
+"Images on the left, links in the middle and texts on the right, each in its own stack." = "图片在左、链接居中、文本在右，各自叠成一摞。";

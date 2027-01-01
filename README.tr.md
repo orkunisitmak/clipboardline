@@ -23,6 +23,7 @@ Görseller, metinler ve linkler elinin altında. Son kopyalarını üç askıda 
 | Özellik | Ne yapar? |
 | --- | --- |
 | **Üç bağımsız askı** | Görselleri, Metinleri ve Linkleri ayrı yatay satırlarda görüntüle. Her askıyı açıp kapat, etkin askıyı değiştir, sabitlenenleri filtrele ve eski kopyalara kaydır. Açılışta yalnız ilk görsel seçilir; Görseller kapalı veya boşsa sonraki görünür dolu askının ilk öğesi seçilir. |
+| **Tek ipte desteler** | **Ayarlar → Genel → Askıları tek ipte destele** ile tek ipe geç: görseller solda, linkler ortada, metinler sağda; her tür, en yeni kart üstte olacak şekilde kendi destesinde durur. ←/→ destede gezer, ↑/↓ veya Tab desteler arasında geçer. |
 | **Ekran görüntüsü ve pano yakalama** | Ekran görüntülerini anında yakala, en fazla üç ek görsel klasörünü izle ve istersen kopyalanan görsel ya da metinleri topla. Pano görseli ve metni ayrı ayrı etkinleştirilir. Metin ve link kopyaları askıyı açmadan sessizce eklenir. |
 | **Yerel kütüphane** | Izgara ve sütunlu liste görünümleri, klasör/etiket kenar çubuğu ve değişiklikleri otomatik kaydeden ayrıntılar paneli içeren, boyutlandırılabilir normal pencere. Not oluştur; başlıkları ve içeriği düzenle; görsel, metin ve linkleri birlikte düzenle. Tam ekran isteğe bağlıdır. |
 | **Sabitle, adlandır, klasörle ve etiketle** | Sabitleme ve favorileme aynı işlemdir. Sabitlenen, klasöre eklenen veya etiketlenen öğeler normal geçmiş süresinden sonra da korunur. Sanal alt klasörler ve birden çok etiket kullan; seçili öğeleri sırayla adlandırıp sabitle. |

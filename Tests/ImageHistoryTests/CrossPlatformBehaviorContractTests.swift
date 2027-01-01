@@ -73,6 +73,7 @@ import XCTest
                 copyImage: { _ in effects.append("copy") }, copyText: { _ in effects.append("copy") }, library: store)
             let visible = try required(scenario["visibleKinds"], [String].self).map { try shelf($0) }
             line.setPresentation(try XCTUnwrap(ShelfPresentation.containing(Set(visible))), requestFocus: false)
+            line.setStacksShelves(scenario["stacked"] as? Bool ?? false)
             for kind in try required(scenario["pinnedOnlyKinds"], [String].self) {
                 switch try shelf(kind) { case .images: line.setFavoritesOnly(true); case .texts: line.texts.setFavoritesOnly(true); case .links: line.links.setFavoritesOnly(true) }
             }
