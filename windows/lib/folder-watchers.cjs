@@ -17,23 +17,30 @@ function sourceExists(file){try{fs.lstatSync(file);return true;}catch(error){ret
 // shared notice. Every skipped folder, watcher error and failed import is
 // also written to the console log, as before.
 class FolderWatchers{
-  constructor({importFile,imported,notify,closing=()=>false,watch=fs.watch,stat=fs.statSync,exists=sourceExists,delay=700}){
+  constructor({importFile,imported,notify,closing=()=>false,watch=fs.watch,stat=fs.lstatSync,exists=sourceExists,delay=700}){
     Object.assign(this,{importFile,imported,notify,closing,watch,stat,exists,delay});this.active=[];this.folders=new Set();this.timers=new Map();
   }
   // A debounced import still pending when the list changes is kept while its
-  // folder stays watched and dropped when the folder stops being watched (for
-  // example the screenshot setting is turned off).
+  // folder stays watched (including on transient stat/watch errors) and dropped
+  // when the folder is removed or skipped as a non-directory/symlink/junction.
   configure(folders){
     for(const watcher of this.active)watcher.close();this.active=[];
-    this.folders=new Set(folders.map(folder=>folderKey(folder)));
-    for(const [file,{key,timer}] of this.timers)if(!this.folders.has(key)){clearTimeout(timer);this.timers.delete(file);}
+    const nextFolders=new Set();
     for(const folder of folders){
+      const key=folderKey(folder);
       try{
-        if(!this.stat(folder).isDirectory())continue;
+        const info=this.stat(folder);
+        if(!info.isDirectory()||info.isSymbolicLink?.()){console.warn('Watch folder skipped:',folder,info.isSymbolicLink?.()?'symbolic link or junction':'not a directory');continue;}
         const watcher=this.watch(folder,(event,name)=>this.changed(folder,name,event));
         watcher.on('error',error=>{console.warn('Watch folder watcher error:',error?.message||error);});this.active.push(watcher);
-      }catch(error){console.warn('Watch folder configure error:',error?.message||error);}
+        nextFolders.add(key);
+      }catch(error){
+        console.warn('Watch folder configure error:',error?.message||error);
+        if(this.folders.has(key))nextFolders.add(key);
+      }
     }
+    this.folders=nextFolders;
+    for(const [file,{key,timer}] of this.timers)if(!this.folders.has(key)){clearTimeout(timer);this.timers.delete(file);}
   }
   // Windows also reports a change when a file is only read, because its
   // last-access time updates (our own import reads it), or when a sync client
@@ -49,7 +56,7 @@ class FolderWatchers{
   // that failed after reading the file is not: that read reports a change, so
   // retrying would show the same notice again for content that cannot import.
   versions=new Map();
-  version(file){try{const info=this.stat(file);return info.isFile()?info.size+':'+info.mtimeMs:null;}catch{return null;}}
+  version(file){try{const info=this.stat(file);if(info.isFile())return info.size+':'+info.mtimeMs;if(info.isSymbolicLink?.())return 'symlink:'+info.size+':'+info.mtimeMs;return null;}catch{return null;}}
   changed(folder,name,event){
     const key=folderKey(folder);
     // An event already queued for a watcher that has since been closed arms nothing.

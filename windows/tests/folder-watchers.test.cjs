@@ -87,3 +87,86 @@ test('the same file removed and copied back within the debounce is imported agai
  fs.unlinkSync(file);fs.copyFileSync(source,file);const after=fs.statSync(file);assert.equal(after.size+':'+after.mtimeMs,before.size+':'+before.mtimeMs);
  await until(()=>imported.length===2);await sleep(300);assert.equal(imported.length,2);assert.deepEqual(notices,[]);
 }));
+
+test('FolderWatchers skips symlinked directories and cancels pending timers if replaced by a symlink',async()=>{
+ const watched=[];let symlinked=false,imports=0;
+ const watchers=new FolderWatchers({
+  delay:100,
+  importFile:async()=>{imports++;},imported:()=>{},notify:()=>{},
+  watch:(folder)=>{watched.push(folder);return{on(){},close(){}};},
+  stat:folder=>({isDirectory:()=>true,isSymbolicLink:()=>folder.endsWith('symlink-dir')||(symlinked&&folder.endsWith('real-dir'))})
+ });
+ assert.equal(new FolderWatchers({importFile:()=>{},imported:()=>{},notify:()=>{}}).stat,fs.lstatSync);
+ const warnings=[];const originalWarn=console.warn;console.warn=(...args)=>warnings.push(args.join(' '));
+ try{
+  watchers.configure(['C:\\watch\\symlink-dir','C:\\watch\\real-dir']);
+  assert.deepEqual(watched,['C:\\watch\\real-dir']);
+  assert.ok(warnings.some(line=>line.includes('symlink-dir')&&line.includes('symbolic link')),'skipped symlink folder must be logged');
+  watchers.changed('C:\\watch\\real-dir','pending.png');
+  assert.equal(watchers.timers.size,1);
+  symlinked=true;
+  watchers.configure(['C:\\watch\\real-dir']);
+  assert.equal(watchers.timers.size,0);
+  await sleep(200);
+  assert.equal(imports,0);
+  watchers.close();
+ }finally{console.warn=originalWarn;}
+});
+
+test('FolderWatchers keeps pending timers across transient watch/stat errors while still dropping removed folders',async()=>{
+ let failWatch=false,failStat=false;const imports=[];
+ const watchers=new FolderWatchers({
+  delay:80,
+  importFile:async file=>{imports.push(file);},imported:()=>{},notify:()=>{},
+  watch:()=>{if(failWatch)throw new Error('EBUSY transient');return{on(){},close(){}};},
+  stat:()=>{if(failStat)throw new Error('EACCES transient');return{isDirectory:()=>true,isSymbolicLink:()=>false};}
+ });
+ const originalWarn=console.warn;console.warn=()=>{};
+ try{
+  watchers.configure(['C:\\watch\\flaky']);
+  watchers.changed('C:\\watch\\flaky','one.png');
+  failWatch=true;
+  watchers.configure(['C:\\watch\\flaky']);
+  assert.equal(watchers.timers.size,1,'pending timer must survive transient watch error');
+  await until(()=>imports.length===1);
+
+  failWatch=false;
+  watchers.configure(['C:\\watch\\flaky']);
+  watchers.changed('C:\\watch\\flaky','two.png');
+  failStat=true;
+  watchers.configure(['C:\\watch\\flaky']);
+  assert.equal(watchers.timers.size,1,'pending timer must survive transient stat error');
+  await until(()=>imports.length===2);
+
+  watchers.changed('C:\\watch\\flaky','three.png');
+  watchers.configure([]);
+  assert.equal(watchers.timers.size,0,'pending timer must be canceled when folder is removed');
+ }finally{watchers.close();console.warn=originalWarn;}
+});
+
+test('FolderWatchers caches symlinked file metadata so repeated change events report once',async()=>{
+ const notices=[];let attempts=0,isLink=true;
+ const watchers=new FolderWatchers({
+  delay:60,
+  importFile:async()=>{attempts++;if(isLink)throw new Error('Select a regular file.');},
+  imported:()=>{},notify:message=>notices.push(message),
+  watch:()=>({on(){},close(){}}),
+  stat:target=>target.endsWith('watched')
+   ?{isDirectory:()=>true,isSymbolicLink:()=>false}
+   :{isFile:()=>!isLink,isSymbolicLink:()=>isLink,size:12,mtimeMs:100}
+ });
+ const originalWarn=console.warn;console.warn=()=>{};
+ try{
+  watchers.configure(['C:\\watch\\watched']);
+  watchers.changed('C:\\watch\\watched','shot.png');
+  await until(()=>notices.length===1);
+  watchers.changed('C:\\watch\\watched','shot.png');
+  await sleep(160);
+  assert.equal(attempts,1,'unchanged symlink must not re-alert on repeated change events');
+  assert.deepEqual(notices,[IMPORT_FAILED]);
+  isLink=false;
+  watchers.changed('C:\\watch\\watched','shot.png');
+  await until(()=>attempts===2);
+  assert.deepEqual(notices,[IMPORT_FAILED],'replacing symlink with a regular file of same size/mtime must import');
+ }finally{watchers.close();console.warn=originalWarn;}
+});
