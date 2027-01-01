@@ -276,12 +276,12 @@ function metaCharsetLabels(html) {
   });
   return labels;
 }
-// Match macOS LinkIdentity.youtubeID and youtubeVideoID() in renderer.js: an 11-character video ID from watch?v=,
+// Match macOS LinkIdentity.youtubeID and youtubeVideoID() in renderer.js: an 11-character video ID from watch?v= or watch/?v=,
 // youtu.be/<id>, /shorts/<id>, /embed/<id> or /live/<id>. Anything else on YouTube uses the HTML metadata path.
 function youtubeVideoID(url) {
   const host = url.hostname.toLowerCase(); let id = null;
   if (host === 'youtu.be') id = url.pathname.split('/')[1];
-  else if (['youtube.com', 'www.youtube.com', 'm.youtube.com', 'music.youtube.com'].includes(host)) id = url.pathname === '/watch' ? url.searchParams.get('v') : /^\/(?:shorts|live|embed)\//.test(url.pathname) ? url.pathname.split('/')[2] : null;
+  else if (['youtube.com', 'www.youtube.com', 'm.youtube.com', 'music.youtube.com'].includes(host)) id = /^\/watch\/?$/.test(url.pathname) ? url.searchParams.get('v') : /^\/(?:shorts|live|embed)\//.test(url.pathname) ? url.pathname.split('/')[2] : null;
   return /^[A-Za-z0-9_-]{11}$/.test(id || '') ? id : null;
 }
 async function linkMetadata(input, fetcher = metadataFetch) {

@@ -102,7 +102,7 @@ test('YouTube oEmbed is asked only about the canonical watch URL of an 11-charac
  assert.equal(clean.title,'Song fdp.exe');
  assert.equal(clean.author,'Creator spoof');
  assert.equal(clean.thumbnail,'https://i.ytimg.com/vi/jNQXAC9IVRw/hqdefault.jpg');
- for(const link of ['https://youtu.be/jNQXAC9IVRw?si=track#frag','https://m.youtube.com/shorts/jNQXAC9IVRw?feature=share','https://www.youtube.com/embed/jNQXAC9IVRw?start=4','https://youtube.com/live/jNQXAC9IVRw#chat']){
+ for(const link of ['https://youtu.be/jNQXAC9IVRw?si=track#frag','https://m.youtube.com/shorts/jNQXAC9IVRw?feature=share','https://www.youtube.com/embed/jNQXAC9IVRw?start=4','https://youtube.com/live/jNQXAC9IVRw#chat','https://www.youtube.com/watch/?v=jNQXAC9IVRw','https://m.youtube.com/watch/?v=jNQXAC9IVRw&t=5']){
   requested='';await linkMetadata(link,fetchWith({title:'Video'}));
   assert.equal(new URL(requested).searchParams.get('url'),'https://www.youtube.com/watch?v=jNQXAC9IVRw',link);
  }
@@ -115,7 +115,7 @@ test('YouTube oEmbed is asked only about the canonical watch URL of an 11-charac
  assert.equal(odd.author,'');
 });
 test('YouTube links without a video ID, playlists and channels included, use HTML metadata like macOS',async()=>{
- for(const link of ['https://www.youtube.com/playlist?list=PL123','https://www.youtube.com/@creator','https://youtu.be/example','https://www.youtube.com/watch?v=short','https://www.youtube.com/results?v=jNQXAC9IVRw']){
+ for(const link of ['https://www.youtube.com/playlist?list=PL123','https://www.youtube.com/@creator','https://youtu.be/example','https://www.youtube.com/watch?v=short','https://www.youtube.com/watch/?v=short','https://www.youtube.com/results?v=jNQXAC9IVRw']){
   let target='';
   const result=await linkMetadata(link,async url=>{target=url;return{bytes:Buffer.from('<title>Page</title>'),url,type:'text/html'};});
   assert.equal(target,link);
