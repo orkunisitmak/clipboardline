@@ -45,7 +45,13 @@
       "assets/**/*",
       "search-model-config.json",
       "package.json",
-      "!assets/CLIP/**"
+      "!assets/CLIP/**",
+      "!node_modules/onnxruntime-web/{docs,lib}/**",
+      "!node_modules/onnxruntime-web/dist/*.map",
+      "!node_modules/onnxruntime-web/dist/ort-wasm-simd-threaded.*.{mjs,wasm}",
+      "!node_modules/onnxruntime-web/dist/ort.{all,bundle,jspi,node,webgl,webgpu}.*",
+      "!node_modules/onnxruntime-web/dist/ort.{js,mjs,min.js,min.mjs}",
+      "!node_modules/onnxruntime-web/dist/ort.wasm.{js,mjs,min.mjs,bundle.min.mjs}"
     ],
     "extraResources": [
       {
