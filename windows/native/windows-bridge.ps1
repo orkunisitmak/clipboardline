@@ -173,6 +173,15 @@ public static class ClipBoardLineNative {
   public static string FocusPolicySelfTest() {
     if(!IA2Editable(4,8)||IA2Editable(4|0x40,8)||IA2Editable(4|0x20000000,8)||IA2Editable(4|1,8)||IA2Editable(4,8|4)||IA2Editable(0,8)||IA2Editable(4,0))throw new InvalidOperationException("IA2 focus policy regression");
     if(!MayResolveLegacy(false,true,false,false)||MayResolveLegacy(true,true,false,false)||MayResolveLegacy(false,false,false,false)||MayResolveLegacy(false,true,true,false)||MayResolveLegacy(false,true,false,true))throw new InvalidOperationException("Known UIA rejection was overridden");
+    if(ShouldPollFocus(false,IntPtr.Zero,0,IntPtr.Zero,0)||!ShouldPollFocus(false,IntPtr.Zero,0,new IntPtr(10),100)||ShouldPollFocus(true,new IntPtr(10),100,new IntPtr(10),100)||!ShouldPollFocus(true,new IntPtr(10),100,new IntPtr(11),100)||!ShouldPollFocus(true,new IntPtr(10),100,new IntPtr(10),101)||ShouldPollFocus(true,new IntPtr(10),100,IntPtr.Zero,0))throw new InvalidOperationException("Monitor focus poll gating regression");
+    if(!ShouldPollFocus(true,new IntPtr(10),100,new IntPtr(10),100,false,0,1000,1000)||ShouldPollFocus(true,new IntPtr(10),100,new IntPtr(10),100,false,0,999,1000)||ShouldPollFocus(true,new IntPtr(10),100,new IntPtr(10),100,false,3,5000,1000)||ShouldPollFocus(true,new IntPtr(10),100,new IntPtr(10),100,true,0,5000,1000))throw new InvalidOperationException("Monitor focus bounded retry regression");
+    var polledSample=Snapshot(new IntPtr(10),100,"editor",true,false);
+    if(!SnapshotMatchesTarget(polledSample,new IntPtr(10),100)||SnapshotMatchesTarget(null,new IntPtr(10),100)||SnapshotMatchesTarget(polledSample,new IntPtr(11),100)||SnapshotMatchesTarget(polledSample,new IntPtr(10),101))throw new InvalidOperationException("Monitor focus snapshot target regression");
+    if(!CanEmitPolledSnapshot(polledSample,new IntPtr(10),100,5,5)||CanEmitPolledSnapshot(polledSample,new IntPtr(10),100,5,6)||!CanEmitPolledSnapshot(polledSample,new IntPtr(10),100,6,6)||CanEmitPolledSnapshot(polledSample,new IntPtr(11),100,5,5)||CanEmitPolledSnapshot(polledSample,new IntPtr(10),101,5,5)||CanEmitPolledSnapshot(null,new IntPtr(10),100,5,5))throw new InvalidOperationException("Monitor focus event generation regression");
+    if(!CanEmitEventSnapshot(polledSample,new IntPtr(10),100)||CanEmitEventSnapshot(polledSample,new IntPtr(11),100)||CanEmitEventSnapshot(polledSample,new IntPtr(10),101)||CanEmitEventSnapshot(polledSample,IntPtr.Zero,0)||CanEmitEventSnapshot(null,new IntPtr(10),100))throw new InvalidOperationException("Monitor focus stale event target regression");
+    var loadingSample=Snapshot(new IntPtr(10),100,"",false,false,true);
+    var nonEditableSample=Snapshot(new IntPtr(10),100,"readonly",false,false,false);
+    if(PollCompleted(loadingSample)||!PollCompleted(nonEditableSample)||!PollCompleted(polledSample)||PollCompleted(null))throw new InvalidOperationException("Monitor focus loading retry regression");
     return "{\"ok\":true,\"passed\":12,\"capturePassed\":"+CapturePolicyChecks()+"}";
   }
   private static FocusSample ResolveMSAA(IntPtr window,uint owner,out string diagnostic) {
@@ -229,6 +238,16 @@ public static class ClipBoardLineNative {
   }
   private static readonly object outputLock = new object();
   private static string lastFocus;
+  private static long focusEventGeneration;
+  private static bool hasPolledFocus;
+  private static bool lastPollSucceeded;
+  private static int focusPollFailures;
+  private static long nextFocusRetryMs;
+  private static IntPtr lastPolledWindow = IntPtr.Zero;
+  private static uint lastPolledOwner;
+  private const int MaxFocusPollRetries = 3;
+  private const long FocusPollRetryDelayMs = 1000;
+  private static readonly long FocusPollStartTicks = System.Diagnostics.Stopwatch.GetTimestamp();
   private static AutomationFocusChangedEventHandler focusHandler;
   public static string FocusSnapshot() { var value=DescribeFocus(AutomationElement.FocusedElement,false);return value==null?null:value.Json; }
   public static string FocusDiagnostics() {
@@ -271,17 +290,94 @@ public static class ClipBoardLineNative {
     return Snapshot(window,owner,runtime,editable,secure);
   }
 
+  private static void EmitFocusLocked(string snapshot) {
+    if(snapshot==null||lastFocus==snapshot)return;
+    lastFocus=snapshot;Console.Out.WriteLine("{\"focus\":"+snapshot+"}");Console.Out.Flush();
+  }
   private static void EmitFocus(string snapshot) {
     if(snapshot==null)return;
-    lock(outputLock) { if(lastFocus==snapshot)return;lastFocus=snapshot;Console.Out.WriteLine("{\"focus\":"+snapshot+"}");Console.Out.Flush(); }
+    lock(outputLock) { EmitFocusLocked(snapshot); }
+  }
+  private static void EmitEventFocus(FocusSample value) {
+    if(value==null)return;
+    lock(outputLock) {
+      var currentWindow=GetForegroundWindow(); uint currentOwner=0;
+      if(currentWindow!=IntPtr.Zero)GetWindowThreadProcessId(currentWindow,out currentOwner);
+      if(!CanEmitEventSnapshot(value,currentWindow,currentOwner))return;
+      focusEventGeneration++;EmitFocusLocked(value.Json);
+    }
   }
   public static void ObserveFocus() {
     focusHandler=delegate(object sender,AutomationFocusChangedEventArgs args) {
-      try { var value=DescribeFocus(sender as AutomationElement,true);EmitFocus(value==null?null:value.Json); } catch(Exception) {}
+      try { EmitEventFocus(DescribeFocus(sender as AutomationElement,true)); } catch(Exception) {}
     };
     Automation.AddAutomationFocusChangedEventHandler(focusHandler);
   }
-  public static void EmitCurrentFocus() { try { EmitFocus(FocusSnapshot()); } catch(Exception) {} }
+  public static bool ShouldPollFocus(bool hasPolled, IntPtr lastWindow, uint lastOwner, IntPtr currentWindow, uint currentOwner) {
+    return currentWindow != IntPtr.Zero && (!hasPolled || currentWindow != lastWindow || currentOwner != lastOwner);
+  }
+  public static bool ShouldPollFocus(bool hasPolled, IntPtr lastWindow, uint lastOwner, IntPtr currentWindow, uint currentOwner, bool lastSucceeded, int failures, long nowMs, long retryAtMs) {
+    if(currentWindow == IntPtr.Zero)return false;
+    if(!hasPolled || currentWindow != lastWindow || currentOwner != lastOwner)return true;
+    return !lastSucceeded && failures < MaxFocusPollRetries && nowMs >= retryAtMs;
+  }
+  private static long MonotonicMs() {
+    return (long)((System.Diagnostics.Stopwatch.GetTimestamp() - FocusPollStartTicks) * 1000.0 / System.Diagnostics.Stopwatch.Frequency);
+  }
+  private static bool SnapshotMatchesTarget(FocusSample snapshot, IntPtr expectedWindow, uint expectedOwner) {
+    return snapshot != null && snapshot.Window == expectedWindow && snapshot.Owner == expectedOwner;
+  }
+  private static bool CanEmitEventSnapshot(FocusSample snapshot, IntPtr currentWindow, uint currentOwner) {
+    return currentWindow != IntPtr.Zero && SnapshotMatchesTarget(snapshot, currentWindow, currentOwner);
+  }
+  private static bool PollCompleted(FocusSample snapshot) {
+    return snapshot != null && !snapshot.Loading;
+  }
+  private static bool CanEmitPolledSnapshot(FocusSample snapshot, IntPtr expectedWindow, uint expectedOwner, long expectedGeneration, long currentGeneration) {
+    return currentGeneration == expectedGeneration && SnapshotMatchesTarget(snapshot, expectedWindow, expectedOwner);
+  }
+  public static bool EmitCurrentFocus() {
+    try {
+      var snapshot=FocusSnapshot();
+      if(snapshot==null)return false;
+      EmitFocus(snapshot);
+      return true;
+    } catch(Exception) { return false; }
+  }
+  private static bool EmitCurrentFocusFor(IntPtr expectedWindow, uint expectedOwner, long expectedGeneration) {
+    try {
+      var value=DescribeFocus(AutomationElement.FocusedElement,false);
+      if(!SnapshotMatchesTarget(value,expectedWindow,expectedOwner))return false;
+      lock(outputLock) {
+        if(!CanEmitPolledSnapshot(value,expectedWindow,expectedOwner,expectedGeneration,focusEventGeneration))return false;
+        EmitFocusLocked(value.Json);
+        return PollCompleted(value);
+      }
+    } catch(Exception) { return false; }
+  }
+  public static void EmitCurrentFocusIfChanged() {
+    var window=GetForegroundWindow(); uint owner=0; if(window!=IntPtr.Zero)GetWindowThreadProcessId(window,out owner);
+    var nowMs=MonotonicMs();
+    bool shouldPoll,windowChanged;
+    long expectedGeneration;
+    lock(outputLock) {
+      windowChanged=!hasPolledFocus || window!=lastPolledWindow || owner!=lastPolledOwner;
+      shouldPoll=ShouldPollFocus(hasPolledFocus,lastPolledWindow,lastPolledOwner,window,owner,lastPollSucceeded,focusPollFailures,nowMs,nextFocusRetryMs);
+      expectedGeneration=focusEventGeneration;
+      if(shouldPoll) {
+        hasPolledFocus=true;lastPolledWindow=window;lastPolledOwner=owner;
+        if(windowChanged)focusPollFailures=0;
+      }
+    }
+    if(!shouldPoll)return;
+    var ok=EmitCurrentFocusFor(window,owner,expectedGeneration);
+    lock(outputLock) {
+      if(lastPolledWindow!=window||lastPolledOwner!=owner)return;
+      lastPollSucceeded=ok;
+      if(ok) { focusPollFailures=0;nextFocusRetryMs=0; }
+      else { focusPollFailures=Math.Min(MaxFocusPollRetries,focusPollFailures+1);nextFocusRetryMs=MonotonicMs()+FocusPollRetryDelayMs; }
+    }
+  }
   public static void EmitSequence(uint sequence) { lock(outputLock) { Console.Out.WriteLine("{\"sequence\":"+sequence+"}");Console.Out.Flush(); } }
   public static void EmitReady() { lock(outputLock) { Console.Out.WriteLine("{\"ready\":true}");Console.Out.Flush(); } }
   public static void ObserveSequenceQueries() {
@@ -369,7 +465,7 @@ try {
     while ($true) {
       $sequence = [ClipBoardLineNative]::GetClipboardSequenceNumber()
       if ($sequence -ne $last) { [ClipBoardLineNative]::EmitSequence($sequence); $last=$sequence }
-      [ClipBoardLineNative]::EmitCurrentFocus()
+      [ClipBoardLineNative]::EmitCurrentFocusIfChanged()
       Start-Sleep -Milliseconds 250
     }
   } elseif ($Mode -eq 'FocusPolicySelfTest') {
